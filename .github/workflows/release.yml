@@ -1,0 +1,85 @@
+name: Build & Release KeyPod Installers
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cài công cụ kiểm định desktop file
+        run: sudo apt-get update && sudo apt-get install -y desktop-file-utils
+      - name: Biên dịch & Kiểm thử lõi (Linux)
+        run: make test
+      - name: Đóng gói bộ cài nhấp đúp .deb (Ubuntu / Mint / Debian)
+        env:
+          KEYPOD_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '1.0.0' }}
+        run: |
+          VER="${KEYPOD_VERSION#v}"
+          KEYPOD_VERSION="$VER" bash packaging/linux/build-deb.sh
+          dpkg-deb --info dist/keypod_${VER}_*.deb
+          dpkg-deb --contents dist/keypod_${VER}_*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keypod-linux-deb
+          path: dist/keypod_*.deb
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Biên dịch, Kiểm thử & Đóng gói bộ cài nhấp đúp Windows (.exe)
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}"
+          if ($ver.StartsWith("v")) { $ver = $ver.Substring(1) } else { $ver = "1.0.0" }
+          .\scripts\build-windows.ps1 -Version $ver
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keypod-windows-installer
+          path: |
+            dist/KeyPod-Setup-*.exe
+            dist/KeyPod-Portable-*.exe
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kiểm thử lõi & Đóng gói bộ cài kéo-thả macOS (.dmg Universal)
+        run: |
+          VER="${{ github.ref_name }}"
+          VER="${VER#v}"
+          if [[ "$VER" != *.* ]]; then VER="1.0.0"; fi
+          clang++ -std=c++17 -O2 -Icore/include tests/test_engine.cpp core/src/engine.cpp core/src/config.cpp core/src/c_api.cpp -o test_engine
+          ./test_engine
+          KEYPOD_VERSION="$VER" bash packaging/macos/make-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keypod-macos-dmg
+          path: dist/KeyPod-*-macOS.dmg
+
+  release:
+    needs: [linux, windows, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+      - name: Xuất bản GitHub Release (3 hệ điều hành)
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-files/*
+          body: |
+            ## Bộ cài nhấp đúp KeyPod (Miễn phí — Giấy phép MIT)
+            - **Windows 10/11:** Tải `KeyPod-Setup-*.exe`, nhấp đúp → Next → Finish (hoặc dùng bản `KeyPod-Portable-*.exe` chạy ngay).
+            - **macOS (Apple Silicon & Intel):** Tải `KeyPod-*-macOS.dmg`, nhấp đúp → kéo `KeyPod.app` vào `Applications`.
+            - **Ubuntu / Linux Mint / Debian:** Tải `keypod_*_amd64.deb`, nhấp đúp → bấm **Install**.

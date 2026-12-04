@@ -1,0 +1,39 @@
+cmake_minimum_required(VERSION 3.16)
+project(KeyPod VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_library(keypod_core SHARED
+  core/src/engine.cpp
+  core/src/config.cpp
+  core/src/c_api.cpp
+)
+target_include_directories(keypod_core PUBLIC core/include)
+if(WIN32)
+  target_compile_definitions(keypod_core PRIVATE KEYPOD_BUILD_DLL)
+endif()
+
+add_library(keypod_core_static STATIC
+  core/src/engine.cpp
+  core/src/config.cpp
+  core/src/c_api.cpp
+)
+target_include_directories(keypod_core_static PUBLIC core/include)
+
+add_executable(test_engine tests/test_engine.cpp)
+target_link_libraries(test_engine PRIVATE keypod_core_static)
+
+enable_testing()
+add_test(NAME KeyPodEngineTests COMMAND test_engine)
+
+if(WIN32)
+  add_executable(KeyPod WIN32
+    platform/windows/main.cpp
+  )
+  target_link_libraries(KeyPod PRIVATE keypod_core_static user32 gdi32 shell32 advapi32)
+  if(MSVC)
+    target_compile_options(KeyPod PRIVATE /utf-8)
+    target_compile_options(keypod_core_static PRIVATE /utf-8)
+  endif()
+endif()

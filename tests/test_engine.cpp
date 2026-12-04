@@ -1,0 +1,201 @@
+#include "keypod_core.hpp"
+#include "keypod_api.h"
+
+#include <cassert>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace keypod;
+
+namespace {
+
+int g_pass = 0;
+int g_fail = 0;
+
+// Mô phỏng màn hình soạn thảo nhận kết quả backspace + text UTF-8 từ Engine
+std::string simulate_typing(Engine& eng, const std::string& keys) {
+  std::string screen;
+  auto pop_utf8 = [&](int count) {
+    while (count-- > 0 && !screen.empty()) {
+      while (!screen.empty() && (static_cast<unsigned char>(screen.back()) & 0xC0) == 0x80) {
+        screen.pop_back();
+      }
+      if (!screen.empty()) screen.pop_back();
+    }
+  };
+
+  for (char ch : keys) {
+    if (ch == '\b') {
+      auto r = eng.process_backspace();
+      if (r.handled) {
+        pop_utf8(r.backspace_count);
+        screen += r.text;
+      } else {
+        pop_utf8(1);
+      }
+    } else if (ch == '\x1b') {
+      auto r = eng.restore_raw();
+      if (r.handled) {
+        pop_utf8(r.backspace_count);
+        screen += r.text;
+      }
+    } else {
+      auto r = eng.process_char(ch);
+      if (r.handled) {
+        pop_utf8(r.backspace_count);
+        screen += r.text;
+      } else {
+        screen.push_back(ch);
+      }
+    }
+  }
+  return screen;
+}
+
+void expect_eq(const std::string& name, const std::string& got, const std::string& want) {
+  if (got == want) {
+    ++g_pass;
+    std::cout << "  [OK] " << name << "\n";
+  } else {
+    ++g_fail;
+    std::cerr << "  [FAIL] " << name << "\n"
+              << "    got : \"" << got << "\"\n"
+              << "    want: \"" << want << "\"\n";
+  }
+}
+
+void expect_true(const std::string& name, bool cond) {
+  if (cond) {
+    ++g_pass;
+    std::cout << "  [OK] " << name << "\n";
+  } else {
+    ++g_fail;
+    std::cerr << "  [FAIL] " << name << "\n";
+  }
+}
+
+}  // namespace
+
+int main() {
+  std::cout << "=== KeyPod Core Engine Tests ===\n";
+
+  // 1. Telex cơ bản & bỏ dấu tự do
+  {
+    Engine eng;
+    expect_eq("Telex: Tiếng Việt", simulate_typing(eng, "Tieengs Vieetj "), "Tiếng Việt ");
+    expect_eq("Telex: Cộng hòa (dấu mới)", simulate_typing(eng, "Coongj hoaf "), "Cộng hoà ");
+    expect_eq("Telex: được / thương / hướng", simulate_typing(eng, "dduowcj thuowng huowngs "), "được thương hướng ");
+    expect_eq("Telex: gõ tắt tuwong -> tương", simulate_typing(eng, "tuwong dduwocj "), "tương được ");
+    expect_eq("Telex: qu + ơ -> quơ (không thành qươ)", simulate_typing(eng, "quow quys "), "quơ quý ");
+    expect_eq("Telex: gi + nguyên âm (gì, giữa, giếng)", simulate_typing(eng, "gif giuwax gieengs "), "gì giữa giếng ");
+    expect_eq("Telex: chữ w độc lập -> ư", simulate_typing(eng, "twf ngw "), "từ ngư ");
+    expect_eq("Telex: hoa cả từ", simulate_typing(eng, "DDIEENJ BIEEN PHUR "), "ĐIỆN BIÊN PHỦ ");
+    expect_eq("Telex: dấu z xóa dấu", simulate_typing(eng, "tieengsz "), "tiêng ");
+    expect_eq("Telex: nguyên âm 3 & phụ âm cuối", simulate_typing(eng, "ngoawnf ngoeof khuyru "), "ngoằn ngoèo khuỷu ");
+    expect_eq("Telex: ưu đãi & yêu", simulate_typing(eng, "uwu ddaix yeeu "), "ưu đãi yêu ");
+  }
+
+  // 2. Đặt dấu kiểu cũ vs kiểu mới
+  {
+    Config old_cfg;
+    old_cfg.modern_tone = false;
+    Engine eng(old_cfg);
+    expect_eq("Dấu kiểu cũ: hòa khỏe thúy", simulate_typing(eng, "hoaf khoer thuys "), "hòa khỏe thúy ");
+    expect_eq("Dấu kiểu cũ có phụ âm cuối: hoàn tuyến", simulate_typing(eng, "hoanf tuyeens "), "hoàn tuyến ");
+
+    Config new_cfg;
+    new_cfg.modern_tone = true;
+    Engine eng2(new_cfg);
+    expect_eq("Dấu kiểu mới: hoà khoẻ thuý", simulate_typing(eng2, "hoaf khoer thuys "), "hoà khoẻ thuý ");
+  }
+
+  // 3. Gõ lặp hoàn tác (double-key undo)
+  {
+    Engine eng;
+    expect_eq("Hoàn tác: aaa -> aa, ooo -> oo, ddd -> dd", simulate_typing(eng, "aaa ooo ddd "), "aa oo dd ");
+    expect_eq("Hoàn tác: ww -> w, www -> ww", simulate_typing(eng, "ww www "), "w ww ");
+    expect_eq("Hoàn tác dấu: ass -> as", simulate_typing(eng, "ass "), "as ");
+  }
+
+  // 4. VNI đầy đủ
+  {
+    Config vni_cfg;
+    vni_cfg.method = InputMethod::VNI;
+    Engine eng(vni_cfg);
+    expect_eq("VNI: Tiếng Việt Nam", simulate_typing(eng, "Tie6ng1 Vie6t5 Nam "), "Tiếng Việt Nam ");
+    expect_eq("VNI: được / ăn / đ", simulate_typing(eng, "d9uo7c5 a8n "), "được ăn ");
+    expect_eq("VNI: dấu 0 xóa dấu", simulate_typing(eng, "vie6t50 "), "viêt ");
+    expect_eq("VNI: lặp số hoàn tác a11 -> a1", simulate_typing(eng, "a11 "), "a1 ");
+  }
+
+  // 5. Tự động khôi phục từ tiếng Anh khi sai chính tả tiếng Việt
+  {
+    Engine eng;
+    expect_eq("Tự khôi phục tiếng Anh: windows software browser", simulate_typing(eng, "windows software browser "), "windows software browser ");
+    expect_eq("Tự khôi phục tiếng Anh: word class server system", simulate_typing(eng, "word class server system "), "word class server system ");
+    expect_eq("Tự khôi phục tiếng Anh: press user workflow", simulate_typing(eng, "press user workflow "), "press user workflow ");
+  }
+
+  // 6. Backspace thông minh & Esc khôi phục thô
+  {
+    Config old_cfg;
+    old_cfg.modern_tone = false;
+    Engine eng(old_cfg);
+    // "hoàn" xóa 'n' trong kiểu cũ → "hòa"
+    expect_eq("Backspace dịch lại dấu (hoàn - n -> hòa)", simulate_typing(eng, "hoanf\b "), "hòa ");
+    expect_eq("Esc khôi phục phím thô", simulate_typing(eng, "tieengs\x1b "), "tieengs ");
+  }
+
+  // 7. Gõ tắt (Macro) hỗ trợ chữ hoa
+  {
+    Config cfg;
+    cfg.macros["vn"] = "Việt Nam";
+    cfg.macros["tphcm"] = "TP. Hồ Chí Minh";
+    Engine eng(cfg);
+    expect_eq("Macro: vn -> Việt Nam", simulate_typing(eng, "vn "), "Việt Nam ");
+    expect_eq("Macro: VN -> VIỆT NAM", simulate_typing(eng, "VN "), "VIỆT NAM ");
+    expect_eq("Macro: tphcm -> TP. Hồ Chí Minh", simulate_typing(eng, "tphcm."), "TP. Hồ Chí Minh.");
+  }
+
+  // 8. Chuyển mã 2 chiều Unicode <-> TCVN3 <-> VNI-Windows
+  {
+    std::string sample = "Cộng hòa xã hội chủ nghĩa Việt Nam — Độc lập";
+    std::string tcvn = Engine::convert_text(sample, Charset::Unicode, Charset::TCVN3);
+    std::string back_from_tcvn = Engine::convert_text(tcvn, Charset::TCVN3, Charset::Unicode);
+    expect_true("TCVN3 khác Unicode", tcvn != sample);
+    expect_eq("TCVN3 -> Unicode giữ nguyên nghĩa (lowercase dấu TCVN3)", back_from_tcvn, sample);
+
+    std::string vni = Engine::convert_text(sample, Charset::Unicode, Charset::VNIWindows);
+    std::string back_from_vni = Engine::convert_text(vni, Charset::VNIWindows, Charset::Unicode);
+    expect_true("VNI-Windows khác Unicode", vni != sample);
+    expect_eq("VNI-Windows -> Unicode khớp 100%", back_from_vni, sample);
+  }
+
+  // 9. Đọc / ghi cấu hình INI + C ABI
+  {
+    auto tmp = std::filesystem::temp_directory_path() / "keypod_test_config.ini";
+    KeyPodEngine* c_eng = keypod_create();
+    KeyPodConfig c_cfg{};
+    keypod_get_config(c_eng, &c_cfg);
+    c_cfg.method = 1; // VNI
+    c_cfg.modern_tone = 0;
+    keypod_set_config(c_eng, &c_cfg);
+    keypod_set_macro(c_eng, "kp", "KeyPod");
+    expect_true("C ABI save_config_file", keypod_save_config_file(c_eng, tmp.string().c_str()) == 1);
+    keypod_destroy(c_eng);
+
+    KeyPodEngine* c_eng2 = keypod_create();
+    expect_true("C ABI load_config_file", keypod_load_config_file(c_eng2, tmp.string().c_str()) == 1);
+    KeyPodConfig loaded{};
+    keypod_get_config(c_eng2, &loaded);
+    expect_true("C ABI loaded method == VNI", loaded.method == 1);
+    expect_true("C ABI loaded modern_tone == 0", loaded.modern_tone == 0);
+    keypod_destroy(c_eng2);
+    std::filesystem::remove(tmp);
+  }
+
+  std::cout << "\nTổng kết: " << g_pass << " đạt, " << g_fail << " lỗi.\n";
+  return g_fail == 0 ? 0 : 1;
+}
