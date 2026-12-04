@@ -50,10 +50,10 @@ def set_autostart(enabled: bool, exec_cmd: str = "") -> bool:
 
     if not exec_cmd:
         if Path("/usr/bin/keypod").exists():
-            exec_cmd = "/usr/bin/keypod"
+            exec_cmd = "/usr/bin/keypod --background"
         else:
             tray = Path(__file__).resolve().parent / "keypod_tray.py"
-            exec_cmd = f'/usr/bin/env python3 "{tray}"'
+            exec_cmd = f'/usr/bin/env python3 "{tray}" --background'
 
     icon_name = "keypod" if Path("/usr/share/icons/hicolor/scalable/apps/keypod.svg").exists() else str(
         Path(__file__).resolve().parent / "icons" / "keypod-vi.svg"

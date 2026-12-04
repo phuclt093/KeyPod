@@ -14,6 +14,10 @@ make -C "$ROOT_DIR" all
 echo "==> 2. Cài thư viện & chương trình vào $APP_DIR (không cần sudo)..."
 mkdir -p "$LIB_DIR" "$APP_DIR/icons" "$BIN_DIR" "$IBUS_COMP_DIR" "$AUTOSTART_DIR"
 cp "$ROOT_DIR/build/libkeypod_core.so" "$LIB_DIR/libkeypod_core.so"
+if [ -f "$ROOT_DIR/build/keypod-x11" ]; then
+  cp "$ROOT_DIR/build/keypod-x11" "$LIB_DIR/keypod-x11"
+  chmod +x "$LIB_DIR/keypod-x11"
+fi
 cp "$ROOT_DIR/platform/linux/keypod_core_ffi.py" "$APP_DIR/"
 cp "$ROOT_DIR/platform/linux/keypod_ibus.py" "$APP_DIR/"
 cp "$ROOT_DIR/platform/linux/keypod_tray.py" "$APP_DIR/"

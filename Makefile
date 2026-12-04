@@ -4,13 +4,14 @@ BUILD_DIR := build
 
 CORE_SRCS := core/src/engine.cpp core/src/config.cpp core/src/c_api.cpp
 CORE_LIB := $(BUILD_DIR)/libkeypod_core.so
+X11_BIN := $(BUILD_DIR)/keypod-x11
 TEST_BIN := $(BUILD_DIR)/test_engine
 
 .PHONY: all test deb clean install-linux uninstall-linux
 
-all: $(CORE_LIB)
+all: $(CORE_LIB) $(X11_BIN)
 
-deb: $(CORE_LIB)
+deb: all
 	bash packaging/linux/build-deb.sh
 
 $(BUILD_DIR):
@@ -18,6 +19,9 @@ $(BUILD_DIR):
 
 $(CORE_LIB): $(CORE_SRCS) core/include/keypod_core.hpp core/include/keypod_api.h core/src/viet_tables.hpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -shared -o $@ $(CORE_SRCS)
+
+$(X11_BIN): platform/linux/keypod_x11.cpp $(CORE_SRCS) core/include/keypod_core.hpp core/src/viet_tables.hpp | $(BUILD_DIR)
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -Icore/include -Icore/src -o $@ platform/linux/keypod_x11.cpp $(CORE_SRCS) -lX11 -lXtst -lpthread
 
 $(TEST_BIN): tests/test_engine.cpp $(CORE_SRCS) | $(BUILD_DIR)
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -Icore/include -o $@ tests/test_engine.cpp $(CORE_SRCS)

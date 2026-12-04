@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 """
 KeyPod System Tray & Cài đặt GTK3 cho Linux.
-- Biểu tượng V (đỏ) / E (xanh) trên khay hệ thống (AyatanaAppIndicator3 hoặc Gtk.StatusIcon).
-- Chỉnh trực tiếp cấu hình Telex/VNI, Bảng mã, Dấu kiểu mới/cũ, Tự khôi phục tiếng Anh, Gõ tắt.
-- Bật/tắt tự khởi động cùng hệ thống (~/.config/autostart/keypod.desktop).
-- Chuyển mã nhanh Clipboard (TCVN3 / VNI-Windows → Unicode).
+- Tự động chạy chế độ gõ trực tiếp X11 (keypod-x11) trên X11 — gõ tiếng Việt ngay lập tức không cần IBus/Fcitx!
+- Hỗ trợ thêm IBus Engine cho Wayland.
+- Single-instance: mở lại KeyPod từ Start Menu sẽ bật ngay cửa sổ Cài đặt lên trên cùng.
+- Biểu tượng V (đỏ) / E (xanh) trên khay hệ thống (AyatanaAppIndicator3 / Gtk.StatusIcon).
 """
+import atexit
+import os
 import signal
+import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from typing import Optional
 
 import gi
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
@@ -28,17 +34,86 @@ from keypod_core_ffi import CoreEngine, default_config_path, read_macros_from_in
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 
 
+def socket_path() -> Path:
+    base = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "keypod"
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "tray.sock"
+
+
+def notify_existing_instance(cmd: str = "show") -> bool:
+    sp = socket_path()
+    if not sp.exists():
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.6)
+            s.connect(str(sp))
+            s.sendall(cmd.encode("utf-8"))
+        return True
+    except OSError:
+        try:
+            sp.unlink()
+        except OSError:
+            pass
+        return False
+
+
+def find_x11_daemon() -> Optional[Path]:
+    here = Path(__file__).resolve().parent
+    candidates = [
+        here.parent.parent / "build" / "keypod-x11",
+        Path("/usr/lib/keypod/keypod-x11"),
+        Path.home() / ".local" / "lib" / "keypod" / "keypod-x11",
+        Path("/usr/local/lib/keypod/keypod-x11"),
+    ]
+    for p in candidates:
+        if p.is_file() and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def is_x11_session() -> bool:
+    st = os.environ.get("XDG_SESSION_TYPE", "").lower()
+    if st == "wayland":
+        return False
+    return bool(os.environ.get("DISPLAY"))
+
+
 class SettingsWindow(Gtk.Window):
-    def __init__(self, core: CoreEngine, on_change):
-        super().__init__(title="Cài đặt KeyPod — Bộ gõ tiếng Việt")
+    def __init__(self, core: CoreEngine, on_change, x11_active: bool):
+        super().__init__(title="KeyPod — Bộ gõ tiếng Việt (MIT)")
         self._core = core
         self._on_change = on_change
-        self.set_default_size(460, 480)
-        self.set_border_width(12)
+        self._x11_active = x11_active
+        self.set_default_size(500, 560)
+        self.set_border_width(14)
         self.set_position(Gtk.WindowPosition.CENTER)
+        icon_file = ICONS_DIR / "keypod-vi.svg"
+        if icon_file.is_file():
+            try:
+                self.set_icon_from_file(str(icon_file))
+            except Exception:
+                pass
 
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.add(vbox)
+
+        # ---- Thanh trạng thái trực quan ----
+        status_frame = Gtk.Frame()
+        status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        status_box.set_border_width(10)
+        status_frame.add(status_box)
+        self._lbl_status = Gtk.Label(xalign=0)
+        self._lbl_status.set_line_wrap(True)
+        status_box.pack_start(self._lbl_status, False, False, 0)
+
+        test_row = Gtk.Box(spacing=6)
+        test_row.pack_start(Gtk.Label(label="Gõ thử ngay:"), False, False, 0)
+        self._test_entry = Gtk.Entry()
+        self._test_entry.set_placeholder_text("Thử gõ: Tieengs Vieetj (Ctrl+Shift hoặc Alt+Z để đổi V/E)")
+        test_row.pack_start(self._test_entry, True, True, 0)
+        status_box.pack_start(test_row, False, False, 0)
+        vbox.pack_start(status_frame, False, False, 0)
 
         notebook = Gtk.Notebook()
         vbox.pack_start(notebook, True, True, 0)
@@ -64,7 +139,7 @@ class SettingsWindow(Gtk.Window):
         grid.attach(Gtk.Label(label="Bảng mã:", xalign=0), 0, 1, 1, 1)
         grid.attach(self._charset, 1, 1, 1, 1)
 
-        self._chk_enabled = Gtk.CheckButton(label="Bật gõ tiếng Việt (Alt+Z để đổi nhanh V/E)")
+        self._chk_enabled = Gtk.CheckButton(label="Bật gõ tiếng Việt (Ctrl+Shift hoặc Alt+Z để đổi nhanh V/E)")
         self._chk_modern = Gtk.CheckButton(label="Đặt dấu kiểu mới (oà, uý thay vì òa, úy)")
         self._chk_spell = Gtk.CheckButton(label="Kiểm tra chính tả tiếng Việt")
         self._chk_restore = Gtk.CheckButton(label="Tự động khôi phục từ tiếng Anh (windows, software…)")
@@ -115,20 +190,19 @@ class SettingsWindow(Gtk.Window):
         add_row.pack_start(btn_del, False, False, 0)
         macro_box.pack_start(add_row, False, False, 0)
 
-        # ---- Nút kích hoạt IBus nhanh + lưu / đóng ----
+        # ---- Nút lưu / thu gọn xuống khay ----
         btn_bar = Gtk.Box(spacing=8)
-        btn_ibus = Gtk.Button(label="Kích hoạt bộ gõ IBus ngay")
-        btn_ibus.set_tooltip_text("Khởi động lại IBus và chọn KeyPod làm nguồn gõ tiếng Việt")
-        btn_ibus.connect("clicked", self._on_activate_ibus)
-        btn_bar.pack_start(btn_ibus, False, False, 0)
+        if not self._x11_active:
+            btn_ibus = Gtk.Button(label="Kích hoạt bộ gõ IBus (Wayland)")
+            btn_ibus.connect("clicked", self._on_activate_ibus)
+            btn_bar.pack_start(btn_ibus, False, False, 0)
 
-        spacer = Gtk.Box()
-        btn_bar.pack_start(spacer, True, True, 0)
+        btn_bar.pack_start(Gtk.Box(), True, True, 0)
 
         btn_save = Gtk.Button(label="Lưu cài đặt")
         btn_save.get_style_context().add_class("suggested-action")
         btn_save.connect("clicked", self._on_save)
-        btn_close = Gtk.Button(label="Đóng")
+        btn_close = Gtk.Button(label="Thu gọn xuống khay")
         btn_close.connect("clicked", lambda *_: self.hide())
         btn_bar.pack_start(btn_close, False, False, 0)
         btn_bar.pack_start(btn_save, False, False, 0)
@@ -150,6 +224,18 @@ class SettingsWindow(Gtk.Window):
         self._chk_w.set_active(bool(c.telex_w_as_u_horn))
         self._chk_macro.set_active(bool(c.macro_enabled))
         self._chk_autostart.set_active(autostart.is_autostart_enabled())
+
+        mode_str = "Tiếng Việt (V)" if c.enabled else "Tiếng Anh (E)"
+        if self._x11_active:
+            self._lbl_status.set_markup(
+                f"<b>✓ KeyPod đang chạy trực tiếp (X11) — {mode_str}</b>\n"
+                "<small>Bạn có thể gõ tiếng Việt ngay ở mọi ứng dụng (không cần cấu hình IBus/Fcitx).</small>"
+            )
+        else:
+            self._lbl_status.set_markup(
+                f"<b>ℹ Chế độ IBus (Wayland) — {mode_str}</b>\n"
+                "<small>Bấm 'Kích hoạt bộ gõ IBus' bên dưới hoặc chọn KeyPod trong Cài đặt Bàn phím.</small>"
+            )
 
         self._store.clear()
         for k, v in sorted(read_macros_from_ini().items()):
@@ -177,18 +263,15 @@ class SettingsWindow(Gtk.Window):
             model.remove(it)
 
     def _on_activate_ibus(self, _btn) -> None:
-        msg = "Đã khởi động lại IBus và kích hoạt bộ gõ KeyPod!"
+        msg = "Đã khởi động lại IBus và chọn KeyPod!"
         try:
             subprocess.run(["ibus", "restart"], check=False, timeout=5)
             subprocess.run(["ibus", "engine", "keypod"], check=False, timeout=5)
         except Exception as e:
-            msg = f"Không tự gọi được ibus ({e}). Bạn có thể chọn KeyPod thủ công trong Cài đặt Bàn phím."
+            msg = f"Không tự gọi được ibus ({e}). Hãy chọn KeyPod trong Cài đặt Bàn phím."
         dlg = Gtk.MessageDialog(
-            transient_for=self,
-            flags=0,
-            message_type=Gtk.MessageType.INFO,
-            buttons=Gtk.ButtonsType.OK,
-            text="Kích hoạt bộ gõ KeyPod",
+            transient_for=self, flags=0, message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.OK, text="Kích hoạt bộ gõ KeyPod",
         )
         dlg.format_secondary_text(msg)
         dlg.run()
@@ -212,17 +295,21 @@ class SettingsWindow(Gtk.Window):
         self._core.set_macros(macros)
         self._core.save_config()
         autostart.set_autostart(bool(c.auto_start))
+        self.load_from_core()
         self._on_change()
-        self.hide()
 
 
 class KeyPodTray:
     def __init__(self):
         self._core = CoreEngine()
-        # Tạo file cấu hình lần đầu nếu chưa có
         if not default_config_path().is_file():
             self._core.save_config()
-        self._win = SettingsWindow(self._core, self._refresh_ui)
+
+        self._x11_proc: Optional[subprocess.Popen] = None
+        self._start_x11_daemon()
+        atexit.register(self._stop_x11_daemon)
+
+        self._win = SettingsWindow(self._core, self._refresh_ui, x11_active=self._x11_proc is not None)
         self._menu = self._build_menu()
 
         if AppIndicator is not None:
@@ -241,8 +328,77 @@ class KeyPodTray:
             self._status_icon.connect("popup-menu", self._on_popup)
 
         self._refresh_ui()
-        # Đồng bộ lại khi IBus đổi trạng thái V/E qua phím tắt Alt+Z
-        GLib.timeout_add(700, self._poll_config)
+        self._start_ipc_server()
+        GLib.timeout_add(500, self._poll_config)
+
+    def _start_x11_daemon(self) -> None:
+        if not is_x11_session():
+            return
+        daemon = find_x11_daemon()
+        if not daemon:
+            return
+        try:
+            self._x11_proc = subprocess.Popen(
+                [str(daemon)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            self._x11_proc = None
+
+    def _stop_x11_daemon(self) -> None:
+        p = self._x11_proc
+        self._x11_proc = None
+        if p and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+    def _start_ipc_server(self) -> None:
+        sp = socket_path()
+        try:
+            if sp.exists():
+                sp.unlink()
+        except OSError:
+            pass
+
+        def serve():
+            try:
+                srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                srv.bind(str(sp))
+                srv.listen(4)
+                while True:
+                    conn, _ = srv.accept()
+                    with conn:
+                        data = conn.recv(64).decode("utf-8", errors="ignore").strip()
+                    if data == "show":
+                        GLib.idle_add(self.show_settings)
+                    elif data == "quit":
+                        GLib.idle_add(self._quit)
+                        break
+            except OSError:
+                pass
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+
+    def show_settings(self) -> bool:
+        self._win.load_from_core()
+        self._win.show_all()
+        self._win.present()
+        return False
+
+    def _quit(self) -> None:
+        self._stop_x11_daemon()
+        try:
+            sp = socket_path()
+            if sp.exists():
+                sp.unlink()
+        except OSError:
+            pass
+        Gtk.main_quit()
 
     def _build_menu(self) -> Gtk.Menu:
         menu = Gtk.Menu()
@@ -268,12 +424,12 @@ class KeyPodTray:
         menu.append(item_conv_vni)
         menu.append(Gtk.SeparatorMenuItem())
 
-        item_cfg = Gtk.MenuItem(label="Cài đặt KeyPod…")
-        item_cfg.connect("activate", lambda *_: (self._win.load_from_core(), self._win.show_all(), self._win.present()))
+        item_cfg = Gtk.MenuItem(label="Mở bảng điều khiển KeyPod…")
+        item_cfg.connect("activate", lambda *_: self.show_settings())
         menu.append(item_cfg)
 
         item_quit = Gtk.MenuItem(label="Thoát KeyPod")
-        item_quit.connect("activate", lambda *_: Gtk.main_quit())
+        item_quit.connect("activate", lambda *_: self._quit())
         menu.append(item_quit)
 
         menu.show_all()
@@ -288,6 +444,8 @@ class KeyPodTray:
         self._core.set_config(c)
         self._core.save_config()
         self._refresh_ui()
+        if self._win.get_visible():
+            self._win.load_from_core()
 
     def _set_method(self, method: int) -> None:
         c = self._core.get_config()
@@ -295,6 +453,8 @@ class KeyPodTray:
         self._core.set_config(c)
         self._core.save_config()
         self._refresh_ui()
+        if self._win.get_visible():
+            self._win.load_from_core()
 
     def _convert_clipboard(self, src: int, dst: int) -> None:
         cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
@@ -307,6 +467,8 @@ class KeyPodTray:
     def _poll_config(self) -> bool:
         if self._core.reload_if_changed():
             self._refresh_ui()
+            if self._win.get_visible():
+                self._win.load_from_core()
         return True
 
     def _refresh_ui(self) -> None:
@@ -326,11 +488,14 @@ class KeyPodTray:
 
 def main() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+    background = "--background" in sys.argv
+    if notify_existing_instance("show" if not background else "ping"):
+        return
+
     tray = KeyPodTray()
-    if "--settings" in sys.argv:
-        tray._win.load_from_core()
-        tray._win.show_all()
-        tray._win.present()
+    # Mở cửa sổ Cài đặt ngay trừ khi chạy nền lúc máy khởi động (--background)
+    if not background:
+        tray.show_settings()
     Gtk.main()
 
 

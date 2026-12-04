@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Cài công cụ kiểm định desktop file
-        run: sudo apt-get update && sudo apt-get install -y desktop-file-utils
+      - name: Cài thư viện X11 dev & công cụ kiểm định desktop file
+        run: sudo apt-get update && sudo apt-get install -y desktop-file-utils libx11-dev libxtst-dev
       - name: Biên dịch & Kiểm thử lõi (Linux)
         run: make test
       - name: Đóng gói bộ cài nhấp đúp .deb (Ubuntu / Mint / Debian)

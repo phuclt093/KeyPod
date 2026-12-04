@@ -28,6 +28,10 @@ mkdir -p \
   "$OUT_DIR"
 
 cp "$ROOT_DIR/build/libkeypod_core.so" "$STAGE/usr/lib/keypod/libkeypod_core.so"
+if [ -f "$ROOT_DIR/build/keypod-x11" ]; then
+  cp "$ROOT_DIR/build/keypod-x11" "$STAGE/usr/lib/keypod/keypod-x11"
+  chmod 755 "$STAGE/usr/lib/keypod/keypod-x11"
+fi
 cp "$ROOT_DIR/platform/linux/keypod_core_ffi.py" "$STAGE/usr/share/keypod/"
 cp "$ROOT_DIR/platform/linux/keypod_ibus.py" "$STAGE/usr/share/keypod/"
 cp "$ROOT_DIR/platform/linux/keypod_tray.py" "$STAGE/usr/share/keypod/"
@@ -80,7 +84,7 @@ Version=1.0
 Name=KeyPod
 GenericName=Bộ gõ tiếng Việt
 Comment=Bộ gõ tiếng Việt mã nguồn mở đa nền tảng (Telex / VNI)
-Exec=/usr/bin/keypod --settings
+Exec=/usr/bin/keypod --background --settings
 Icon=keypod
 Terminal=false
 Categories=Utility;
@@ -95,7 +99,7 @@ Version=1.0
 Name=KeyPod
 GenericName=Bộ gõ tiếng Việt
 Comment=Tự khởi động khay hệ thống KeyPod khi đăng nhập
-Exec=/usr/bin/keypod
+Exec=/usr/bin/keypod --background
 Icon=keypod
 Terminal=false
 Categories=Utility;
@@ -118,7 +122,7 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_KB}
 Maintainer: KeyPod Contributors <keypod@localhost>
-Depends: libc6, libstdc++6, python3, python3-gi, gir1.2-gtk-3.0, gir1.2-ibus-1.0, ibus
+Depends: libc6, libstdc++6, libx11-6, libxtst6, python3, python3-gi, gir1.2-gtk-3.0, gir1.2-ibus-1.0, ibus
 Recommends: gir1.2-ayatanaappindicator3-0.1
 Description: Bộ gõ tiếng Việt mã nguồn mở (Telex / VNI)
  KeyPod là bộ gõ tiếng Việt gọn nhẹ, hoạt động hoàn toàn ngoại tuyến,
@@ -139,6 +143,17 @@ fi
 # Làm mới bộ nhớ đệm IBus để KeyPod hiện ngay trong danh sách bộ gõ
 if command -v ibus >/dev/null 2>&1; then
   ibus write-cache --system >/dev/null 2>&1 || true
+fi
+# Tự động bật giao diện KeyPod ngay trên màn hình người dùng sau khi cài xong .deb!
+TARGET_USER="${SUDO_USER:-${PKEXEC_UID:+$(id -nu "$PKEXEC_UID" 2>/dev/null || true)}}"
+if [ -z "$TARGET_USER" ] || [ "$TARGET_USER" = "root" ]; then
+  TARGET_USER="$(who 2>/dev/null | awk '$2 ~ /^(:|tty)/ {print $1; exit}')"
+fi
+if [ -n "$TARGET_USER" ] && [ "$TARGET_USER" != "root" ]; then
+  TARGET_UID="$(id -u "$TARGET_USER" 2>/dev/null || true)"
+  if [ -n "$TARGET_UID" ]; then
+    su - "$TARGET_USER" -c "DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$TARGET_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TARGET_UID/bus nohup /usr/bin/keypod --settings >/dev/null 2>&1 &" >/dev/null 2>&1 || true
+  fi
 fi
 exit 0
 EOF
