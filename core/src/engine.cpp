@@ -522,7 +522,15 @@ bool Engine::check_current_spelling(bool final_check) const {
   // 1. Tách phụ âm đầu, cụm nguyên âm, phụ âm cuối
   auto [vs, ve] = find_vowel_span(letters_);
   if (vs == ve) {
-    // Từ chỉ toàn phụ âm mà lại có 'đ' → sai chính tả (vd: "dd" một mình khi nhấn space)
+    // Cho phép từ viết tắt tiếng Việt phổ biến dùng chữ 'đ' không có nguyên âm: đ, đc, đt, đk, đg, đh, đb, đn, đv, đs...
+    // (đặc biệt trong VNI: người dùng chủ động gõ d9c -> đc, d9 -> đ, không được bung số 9 ra lại!)
+    if (letters_[0].base == 'd' && letters_[0].mod == 4 && letters_.size() <= 3) {
+      bool ok_abbr = true;
+      for (size_t i = 1; i < letters_.size(); ++i) {
+        if (letters_[i].mod != 0 || letters_[i].tone != 0) { ok_abbr = false; break; }
+      }
+      if (ok_abbr) return true;
+    }
     for (const auto& l : letters_) {
       if (l.mod != 0 || l.tone != 0) return false;
     }

@@ -126,6 +126,7 @@ int main() {
     Engine eng(vni_cfg);
     expect_eq("VNI: Tiếng Việt Nam", simulate_typing(eng, "Tie6ng1 Vie6t5 Nam "), "Tiếng Việt Nam ");
     expect_eq("VNI: được / ăn / đ", simulate_typing(eng, "d9uo7c5 a8n "), "được ăn ");
+    expect_eq("VNI: viết tắt đc / đ / đt / đk không bị bung số", simulate_typing(eng, "d9c d9 d9t d9k "), "đc đ đt đk ");
     expect_eq("VNI: dấu 0 xóa dấu", simulate_typing(eng, "vie6t50 "), "viêt ");
     expect_eq("VNI: lặp số hoàn tác a11 -> a1", simulate_typing(eng, "a11 "), "a1 ");
   }

@@ -28,7 +28,7 @@ $(TEST_BIN): tests/test_engine.cpp $(CORE_SRCS) | $(BUILD_DIR)
 
 test: $(CORE_LIB) $(TEST_BIN)
 	./$(TEST_BIN)
-	python3 -c "import sys; sys.path.insert(0, 'platform/linux'); from keypod_core_ffi import CoreEngine; e = CoreEngine(); [e.process_char(c) for c in 'Vieetj']; w = e.current_word(); assert w == 'Việt', f'got {w}'; print('  [OK] Python FFI -> libkeypod_core.so:', w)"
+	python3 -c "import sys; from pathlib import Path; sys.path.insert(0, 'platform/linux'); from keypod_core_ffi import CoreEngine; e = CoreEngine(Path('/tmp/keypod_ffi_test_none.ini')); [e.process_char(c) for c in 'Vieetj']; w = e.current_word(); assert w == 'Việt', f'got {w}'; print('  [OK] Python FFI -> libkeypod_core.so:', w)"
 
 install-linux: $(CORE_LIB)
 	bash scripts/install-linux.sh
