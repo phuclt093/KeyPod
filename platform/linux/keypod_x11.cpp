@@ -1,6 +1,6 @@
 // KeyPod X11 Direct Engine — Gõ tiếng Việt trực tiếp trên mọi ứng dụng X11 (Linux Mint, Ubuntu X11, XFCE, MATE...)
 // Không cần cấu hình IBus hay Fcitx5; hoạt động ngay lập tức sau khi mở KeyPod!
-// Cơ chế: XRecord (lắng nghe phím toàn cục + click chuột) + XTest (phát Backspace & Unicode keysym).
+// Cơ chế: XRecord (lắng nghe phím toàn cục + click chuột) + XTest + vòng tròn spare keycodes chống race MappingNotify.
 // Giấy phép: MIT License
 
 #include <X11/XKBlib.h>
@@ -34,7 +34,10 @@ Display* g_send_dpy = nullptr;
 XRecordContext g_rec_ctx = 0;
 
 KeyCode g_bs_kc = 0;
-KeyCode g_spare_kc = 0;
+KeyCode g_shift_l_kc = 0;
+KeyCode g_shift_r_kc = 0;
+std::vector<KeyCode> g_spare_pool;
+size_t g_pool_cursor = 0;
 std::atomic<bool> g_running{true};
 
 keypod::Engine g_engine;
@@ -46,7 +49,6 @@ std::mutex g_synth_mu;
 std::deque<KeyCode> g_expected_press;
 std::deque<KeyCode> g_expected_release;
 
-// Theo dõi trạng thái modifier thủ công từ XRecord (tránh gọi XQueryKeymap trên data_dpy)
 bool g_shift_l = false, g_shift_r = false;
 bool g_ctrl_l = false, g_ctrl_r = false;
 bool g_alt_l = false, g_alt_r = false;
@@ -79,74 +81,109 @@ void save_config_now() {
   }
 }
 
-KeyCode find_spare_keycode(Display* dpy) {
+std::vector<KeyCode> find_spare_keycodes(Display* dpy) {
+  std::vector<KeyCode> pool;
   int min_kc = 0, max_kc = 0;
   XDisplayKeycodes(dpy, &min_kc, &max_kc);
   int syms_per_kc = 0;
   KeySym* map = XGetKeyboardMapping(dpy, static_cast<KeyCode>(min_kc), max_kc - min_kc + 1, &syms_per_kc);
-  KeyCode found = 0;
   if (map && syms_per_kc > 0) {
-    for (int kc = max_kc; kc >= min_kc; --kc) {
+    // Chọn các keycode trống (ưu tiên trong vùng 90..240 tương thích tốt với XKB/GTK3/Electron)
+    for (int kc = std::min(max_kc, 240); kc >= std::max(min_kc, 90); --kc) {
       bool empty = true;
       int idx = (kc - min_kc) * syms_per_kc;
       for (int s = 0; s < syms_per_kc; ++s) {
         if (map[idx + s] != NoSymbol) { empty = false; break; }
       }
       if (empty) {
-        found = static_cast<KeyCode>(kc);
-        break;
+        pool.push_back(static_cast<KeyCode>(kc));
+        if (pool.size() >= 12) break;
       }
     }
     XFree(map);
   }
-  return found ? found : static_cast<KeyCode>(max_kc);
+  if (pool.empty()) pool.push_back(static_cast<KeyCode>(max_kc));
+  return pool;
 }
 
-void inject_keycode(KeyCode kc) {
+void inject_key_event(KeyCode kc, bool press) {
   {
     std::lock_guard<std::mutex> lk(g_synth_mu);
-    g_expected_press.push_back(kc);
-    g_expected_release.push_back(kc);
+    if (press) g_expected_press.push_back(kc);
+    else g_expected_release.push_back(kc);
   }
-  XTestFakeKeyEvent(g_send_dpy, kc, True, CurrentTime);
-  XTestFakeKeyEvent(g_send_dpy, kc, False, CurrentTime);
-  XFlush(g_send_dpy);
+  XTestFakeKeyEvent(g_send_dpy, kc, press ? True : False, CurrentTime);
 }
 
-void send_unicode_codepoint(char32_t cp) {
-  if (cp == U'\n') {
-    KeyCode ret = XKeysymToKeycode(g_send_dpy, XK_Return);
-    if (ret) inject_keycode(ret);
-    return;
-  }
-  if (cp == U'\t') {
-    KeyCode tab = XKeysymToKeycode(g_send_dpy, XK_Tab);
-    if (tab) inject_keycode(tab);
-    return;
-  }
-  KeySym ks = (cp >= 0x20 && cp <= 0x7E) ? static_cast<KeySym>(cp) : (0x01000000U | static_cast<KeySym>(cp));
-  // Gán cùng keysym cho cả 4 mức Shift/AltGr để không bị ảnh hưởng nếu user đang giữ Shift hay CapsLock
-  KeySym syms[4] = {ks, ks, ks, ks};
-  XChangeKeyboardMapping(g_send_dpy, g_spare_kc, 4, syms, 1);
-  XSync(g_send_dpy, False);
-  inject_keycode(g_spare_kc);
-  XSync(g_send_dpy, False);
+void inject_tap(KeyCode kc) {
+  inject_key_event(kc, true);
+  inject_key_event(kc, false);
 }
 
+KeyCode next_spare_keycode() {
+  KeyCode kc = g_spare_pool[g_pool_cursor];
+  g_pool_cursor = (g_pool_cursor + 1) % g_spare_pool.size();
+  return kc;
+}
+
+// Gửi đồng loạt Backspace + chuỗi UTF-8 bằng vòng tròn spare keycodes để tránh race MappingNotify trên GTK3/Electron
 void send_replacement(int backspaces, const std::string& utf8_text) {
-  // Đợi nhẹ 1ms để app kịp xử lý phím gốc vừa nhấn trước khi nhận Backspace
-  std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  for (int i = 0; i < backspaces; ++i) {
-    inject_keycode(g_bs_kc);
-  }
-  if (backspaces > 0) {
-    XSync(g_send_dpy, False);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
   auto cps = keypod::tables::utf8_to_u32(utf8_text);
+
+  // Bước 1: Chuẩn bị danh sách keycode cần gõ, gán sẵn mapping cho từng ký tự vào slot RIÊNG BIỆT
+  std::vector<KeyCode> to_tap;
+  to_tap.reserve(cps.size());
+  bool changed_map = false;
+
   for (char32_t cp : cps) {
-    send_unicode_codepoint(cp);
+    if (cp == U'\n') {
+      KeyCode ret = XKeysymToKeycode(g_send_dpy, XK_Return);
+      if (ret) to_tap.push_back(ret);
+      continue;
+    }
+    if (cp == U'\t') {
+      KeyCode tab = XKeysymToKeycode(g_send_dpy, XK_Tab);
+      if (tab) to_tap.push_back(tab);
+      continue;
+    }
+    KeySym ks = (cp >= 0x20 && cp <= 0x7E)
+                    ? static_cast<KeySym>(cp)
+                    : (0x01000000U | static_cast<KeySym>(cp));
+    KeyCode slot = next_spare_keycode();
+    // Gán cùng keysym cho cả 4 mức Shift/AltGr để luôn ra đúng chữ hoa/thường kể cả khi user đang giữ Shift
+    KeySym syms[4] = {ks, ks, ks, ks};
+    XChangeKeyboardMapping(g_send_dpy, slot, 4, syms, 1);
+    changed_map = true;
+    to_tap.push_back(slot);
   }
+
+  if (changed_map) {
+    XSync(g_send_dpy, False);
+    // Chờ ngắn để GTK3 / Chromium / Electron kịp nhận MappingNotify trước khi nhận KeyPress
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  } else {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+
+  // Nếu user đang giữ Shift vật lý (gõ chữ HOA), tạm nhả ảo Shift khi gửi BackSpace
+  bool had_shift_l = g_shift_l;
+  bool had_shift_r = g_shift_r;
+  if (backspaces > 0) {
+    if (had_shift_l && g_shift_l_kc) inject_key_event(g_shift_l_kc, false);
+    if (had_shift_r && g_shift_r_kc) inject_key_event(g_shift_r_kc, false);
+    for (int i = 0; i < backspaces; ++i) {
+      inject_tap(g_bs_kc);
+    }
+    if (had_shift_l && g_shift_l_kc) inject_key_event(g_shift_l_kc, true);
+    if (had_shift_r && g_shift_r_kc) inject_key_event(g_shift_r_kc, true);
+    XSync(g_send_dpy, False);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+
+  for (KeyCode kc : to_tap) {
+    inject_tap(kc);
+  }
+  XFlush(g_send_dpy);
 }
 
 bool consume_if_synthetic(bool is_press, KeyCode kc) {
@@ -196,7 +233,6 @@ void record_callback(XPointer, XRecordInterceptData* data) {
 
   KeySym raw_ks = XkbKeycodeToKeysym(g_send_dpy, kc, 0, 0);
 
-  // Cập nhật trạng thái phím modifier
   auto update_mod = [&](KeySym ks, bool& flag) {
     if (raw_ks == ks) { flag = is_press; return true; }
     return false;
@@ -212,7 +248,6 @@ void record_callback(XPointer, XRecordInterceptData* data) {
   bool alt = g_alt_l || g_alt_r;
   bool super_k = g_super_l || g_super_r;
 
-  // Phím tắt Ctrl+Shift (nhấn rồi thả không kèm phím khác) đổi chế độ V/E
   if (is_mod) {
     if (ctrl && shift && !alt && !super_k) {
       g_ctrl_shift_armed = true;
@@ -244,7 +279,6 @@ void record_callback(XPointer, XRecordInterceptData* data) {
     return;
   }
 
-  // Không can thiệp tổ hợp Ctrl / Alt / Super
   if (ctrl || alt || super_k) {
     g_engine.reset();
     XRecordFreeData(data);
@@ -259,7 +293,6 @@ void record_callback(XPointer, XRecordInterceptData* data) {
   if (raw_ks == XK_BackSpace) {
     auto res = g_engine.process_backspace();
     if (res.handled) {
-      // Phím BackSpace gốc đã xóa 1 ký tự rồi → giảm 1
       send_replacement(std::max(0, res.backspace_count - 1), res.text);
     }
     XRecordFreeData(data);
@@ -281,27 +314,33 @@ void record_callback(XPointer, XRecordInterceptData* data) {
       raw_ks == XK_Left || raw_ks == XK_Right || raw_ks == XK_Up || raw_ks == XK_Down ||
       raw_ks == XK_Home || raw_ks == XK_End || raw_ks == XK_Page_Up || raw_ks == XK_Page_Down ||
       raw_ks == XK_Delete) {
-    // Enter/Tab đã đi vào app nên chỉ reset buffer sạch sẽ
     g_engine.reset();
     XRecordFreeData(data);
     return;
   }
 
-  // Dịch keycode + Shift/CapsLock sang ký tự ASCII in được (0x20..0x7E)
-  int shift_level = shift ? 1 : 0;
-  KeySym ks = XkbKeycodeToKeysym(g_send_dpy, kc, 0, shift_level);
-  if (ks >= 0x20 && ks <= 0x7E) {
-    char ch = static_cast<char>(ks);
-    if (caps_lock_on()) {
-      if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
-      else if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+  // Hỗ trợ cả phím số Numpad (0-9) khi gõ VNI
+  char ch = 0;
+  if (raw_ks >= XK_KP_0 && raw_ks <= XK_KP_9) {
+    ch = static_cast<char>('0' + (raw_ks - XK_KP_0));
+  } else {
+    int shift_level = shift ? 1 : 0;
+    KeySym ks = XkbKeycodeToKeysym(g_send_dpy, kc, 0, shift_level);
+    if (ks >= 0x20 && ks <= 0x7E) {
+      ch = static_cast<char>(ks);
+      if (caps_lock_on()) {
+        if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+        else if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+      }
     }
+  }
+
+  if (ch != 0) {
     auto res = g_engine.process_char(ch);
     if (res.handled) {
-      // Ký tự gốc `ch` đã đi vào app → cần xóa thêm 1 ký tự
       send_replacement(res.backspace_count + 1, res.text);
     }
-  } else if (ks != NoSymbol) {
+  } else if (raw_ks != NoSymbol) {
     g_engine.reset();
   }
 
@@ -340,7 +379,9 @@ int main() {
   }
 
   g_bs_kc = XKeysymToKeycode(g_send_dpy, XK_BackSpace);
-  g_spare_kc = find_spare_keycode(g_send_dpy);
+  g_shift_l_kc = XKeysymToKeycode(g_send_dpy, XK_Shift_L);
+  g_shift_r_kc = XKeysymToKeycode(g_send_dpy, XK_Shift_R);
+  g_spare_pool = find_spare_keycodes(g_send_dpy);
 
   XRecordClientSpec clients = XRecordAllClients;
   XRecordRange* range = XRecordAllocRange();

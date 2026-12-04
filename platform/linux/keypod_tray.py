@@ -85,6 +85,7 @@ class SettingsWindow(Gtk.Window):
         self._core = core
         self._on_change = on_change
         self._x11_active = x11_active
+        self._loading = False
         self.set_default_size(500, 560)
         self.set_border_width(14)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -129,6 +130,7 @@ class SettingsWindow(Gtk.Window):
         self._method = Gtk.ComboBoxText()
         self._method.append_text("Telex")
         self._method.append_text("VNI")
+        self._method.connect("changed", self._on_instant_change)
         grid.attach(Gtk.Label(label="Kiểu gõ:", xalign=0), 0, 0, 1, 1)
         grid.attach(self._method, 1, 0, 1, 1)
 
@@ -136,6 +138,7 @@ class SettingsWindow(Gtk.Window):
         self._charset.append_text("Unicode (dựng sẵn — khuyên dùng)")
         self._charset.append_text("TCVN3 (ABC / .VnTime)")
         self._charset.append_text("VNI-Windows (VNI-Times)")
+        self._charset.connect("changed", self._on_instant_change)
         grid.attach(Gtk.Label(label="Bảng mã:", xalign=0), 0, 1, 1, 1)
         grid.attach(self._charset, 1, 1, 1, 1)
 
@@ -153,6 +156,7 @@ class SettingsWindow(Gtk.Window):
             self._chk_restore, self._chk_free, self._chk_w,
             self._chk_macro, self._chk_autostart,
         ):
+            chk.connect("toggled", self._on_instant_change)
             general.pack_start(chk, False, False, 0)
 
         # ---- Tab 2: Bảng gõ tắt ----
@@ -212,34 +216,46 @@ class SettingsWindow(Gtk.Window):
         self.load_from_core()
 
     def load_from_core(self) -> None:
-        self._core.reload_if_changed(force=True)
-        c = self._core.get_config()
-        self._method.set_active(1 if c.method == 1 else 0)
-        self._charset.set_active(c.charset if c.charset in (0, 1, 2) else 0)
-        self._chk_enabled.set_active(bool(c.enabled))
-        self._chk_modern.set_active(bool(c.modern_tone))
-        self._chk_spell.set_active(bool(c.spell_check))
-        self._chk_restore.set_active(bool(c.auto_restore_english))
-        self._chk_free.set_active(bool(c.free_tone))
-        self._chk_w.set_active(bool(c.telex_w_as_u_horn))
-        self._chk_macro.set_active(bool(c.macro_enabled))
-        self._chk_autostart.set_active(autostart.is_autostart_enabled())
+        self._loading = True
+        try:
+            self._core.reload_if_changed(force=True)
+            c = self._core.get_config()
+            self._method.set_active(1 if c.method == 1 else 0)
+            self._charset.set_active(c.charset if c.charset in (0, 1, 2) else 0)
+            self._chk_enabled.set_active(bool(c.enabled))
+            self._chk_modern.set_active(bool(c.modern_tone))
+            self._chk_spell.set_active(bool(c.spell_check))
+            self._chk_restore.set_active(bool(c.auto_restore_english))
+            self._chk_free.set_active(bool(c.free_tone))
+            self._chk_w.set_active(bool(c.telex_w_as_u_horn))
+            self._chk_macro.set_active(bool(c.macro_enabled))
+            self._chk_autostart.set_active(autostart.is_autostart_enabled())
 
-        mode_str = "Tiếng Việt (V)" if c.enabled else "Tiếng Anh (E)"
-        if self._x11_active:
-            self._lbl_status.set_markup(
-                f"<b>✓ KeyPod đang chạy trực tiếp (X11) — {mode_str}</b>\n"
-                "<small>Bạn có thể gõ tiếng Việt ngay ở mọi ứng dụng (không cần cấu hình IBus/Fcitx).</small>"
-            )
-        else:
-            self._lbl_status.set_markup(
-                f"<b>ℹ Chế độ IBus (Wayland) — {mode_str}</b>\n"
-                "<small>Bấm 'Kích hoạt bộ gõ IBus' bên dưới hoặc chọn KeyPod trong Cài đặt Bàn phím.</small>"
-            )
+            mode_str = "Tiếng Việt (V)" if c.enabled else "Tiếng Anh (E)"
+            method_str = "VNI" if c.method == 1 else "Telex"
+            example = "Tie6ng1 Vie6t5" if c.method == 1 else "Tieengs Vieetj"
+            self._test_entry.set_placeholder_text(f"Thử gõ ({method_str}): {example} — Ctrl+Shift hoặc Alt+Z để đổi V/E")
+            if self._x11_active:
+                self._lbl_status.set_markup(
+                    f"<b>✓ KeyPod đang chạy trực tiếp (X11) — {mode_str} · {method_str}</b>\n"
+                    "<small>Mọi thay đổi được áp dụng ngay lập tức. Gõ tiếng Việt ở mọi ứng dụng!</small>"
+                )
+            else:
+                self._lbl_status.set_markup(
+                    f"<b>ℹ Chế độ IBus (Wayland) — {mode_str} · {method_str}</b>\n"
+                    "<small>Bấm 'Kích hoạt bộ gõ IBus' bên dưới hoặc chọn KeyPod trong Cài đặt Bàn phím.</small>"
+                )
 
-        self._store.clear()
-        for k, v in sorted(read_macros_from_ini().items()):
-            self._store.append([k, v])
+            self._store.clear()
+            for k, v in sorted(read_macros_from_ini().items()):
+                self._store.append([k, v])
+        finally:
+            self._loading = False
+
+    def _on_instant_change(self, *_args) -> None:
+        if self._loading:
+            return
+        self._on_save(None)
 
     def _on_add_macro(self, _btn) -> None:
         k = self._in_key.get_text().strip()
@@ -251,16 +267,19 @@ class SettingsWindow(Gtk.Window):
                 row[1] = v
                 self._in_key.set_text("")
                 self._in_val.set_text("")
+                self._on_save(None)
                 return
         self._store.append([k, v])
         self._in_key.set_text("")
         self._in_val.set_text("")
+        self._on_save(None)
 
     def _on_del_macro(self, _btn) -> None:
         sel = self._tree.get_selection()
         model, it = sel.get_selected()
         if it is not None:
             model.remove(it)
+            self._on_save(None)
 
     def _on_activate_ibus(self, _btn) -> None:
         msg = "Đã khởi động lại IBus và chọn KeyPod!"

@@ -144,7 +144,10 @@ fi
 if command -v ibus >/dev/null 2>&1; then
   ibus write-cache --system >/dev/null 2>&1 || true
 fi
-# Tự động bật giao diện KeyPod ngay trên màn hình người dùng sau khi cài xong .deb!
+# Khởi động lại bản KeyPod mới nhất trên màn hình người dùng sau khi cài/nâng cấp .deb
+pkill -f '/usr/share/keypod/keypod_tray.py' >/dev/null 2>&1 || true
+pkill -f '/usr/lib/keypod/keypod-x11' >/dev/null 2>&1 || true
+sleep 0.3
 TARGET_USER="${SUDO_USER:-${PKEXEC_UID:+$(id -nu "$PKEXEC_UID" 2>/dev/null || true)}}"
 if [ -z "$TARGET_USER" ] || [ "$TARGET_USER" = "root" ]; then
   TARGET_USER="$(who 2>/dev/null | awk '$2 ~ /^(:|tty)/ {print $1; exit}')"
