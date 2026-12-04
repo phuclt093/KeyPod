@@ -493,6 +493,7 @@ def main() -> None:
         return
 
     tray = KeyPodTray()
+    signal.signal(signal.SIGTERM, lambda *_: GLib.idle_add(tray._quit))
     # Mở cửa sổ Cài đặt ngay trừ khi chạy nền lúc máy khởi động (--background)
     if not background:
         tray.show_settings()
