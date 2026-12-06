@@ -24,6 +24,9 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+AppMutex=KeyPodSingleInstanceMutex
 CloseApplications=yes
 UninstallDisplayName=KeyPod — Bộ gõ tiếng Việt
 
@@ -54,8 +57,8 @@ Name: "{group}\Gỡ cài đặt KeyPod"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\KeyPod"; Filename: "{app}\KeyPod.exe"; Tasks: desktopicon
 
 [Registry]
-; Tự khởi động cùng Windows cho tài khoản hiện tại (không cần quyền Admin)
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KeyPod"; ValueData: """{app}\KeyPod.exe"""; Flags: uninsdeletevalue; Tasks: autostart
+; Tự khởi động cùng Windows cho tài khoản hiện tại (không cần quyền Admin), mở ẩn xuống khay
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "KeyPod"; ValueData: """{app}\KeyPod.exe"" --background"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\KeyPod.exe"; Description: "{cm:LaunchNow}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\KeyPod.exe"; Description: "{cm:LaunchNow}"; Flags: nowait postinstall skipifsilent runasoriginaluser
