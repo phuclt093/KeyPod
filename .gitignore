@@ -16,3 +16,4 @@ release-files/
 *.dmg
 .DS_Store
 Thumbs.db
+.wrangler/

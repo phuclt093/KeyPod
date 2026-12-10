@@ -3,61 +3,361 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KeyPod — Bộ gõ tiếng Việt</title>
+  <title>KeyPod — Bộ gõ tiếng Việt nhẹ, mượt, offline</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="stylesheet" href="site-pages.css" />
 </head>
 <body>
-  <nav class="suite">
+  <nav class="suite" aria-label="Bộ công cụ Pod">
     <a href="https://offitpod.pages.dev">OffitPod</a>
     <a href="https://snappod.pages.dev">SnapPod</a>
     <a class="on" href="https://keypod.pages.dev">KeyPod</a>
   </nav>
+
   <header class="top">
-    <a class="brand" href="index.html">KeyPod</a>
+    <a class="brand" href="index.html">
+      <img src="icon.svg" alt="" width="28" height="28" />
+      <span>KeyPod</span>
+    </a>
     <nav class="nav">
+      <a href="#tinh-nang" class="hide-sm">Tính năng</a>
+      <a href="#kieu-go" class="hide-sm">Telex &amp; VNI</a>
       <a href="huong-dan.html">Hướng dẫn</a>
       <a href="download.html" class="btn-nav">Tải về</a>
     </nav>
   </header>
+
   <div class="hero-band">
     <section class="hero">
       <div>
-        <p class="kicker">Gõ tiếng Việt</p>
-        <h1>Gõ Telex hoặc VNI, chạy trên máy, không cần mạng</h1>
-        <p class="sub">Bộ gõ nhẹ cho Windows và Linux. Tự sửa khi bạn gõ nhầm từ tiếng Anh, có gõ tắt, đổi bảng mã khi cần.</p>
+        <p class="kicker"><span class="kicker-dot"></span>Telex · VNI · Gõ tắt · Offline</p>
+        <h1>Gõ tiếng Việt mượt mà, thông minh trên Windows &amp; Linux</h1>
+        <p class="sub">Bộ gõ gọn nhẹ chạy hoàn toàn trên máy bạn. Hỗ trợ bỏ dấu tự do Telex/VNI, tự bảo vệ từ tiếng Anh khi lập trình hay soạn văn bản, gõ tắt giữ nguyên viết hoa và chuyển mã nhanh khi cần.</p>
         <div class="row">
-          <a class="btn js-dl" href="download.html">Tải về</a>
-          <a class="btn ghost" href="huong-dan.html">Cách dùng</a>
+          <a class="btn js-dl" href="download.html">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>Tải KeyPod</span>
+          </a>
+          <a class="btn ghost" href="huong-dan.html">Xem hướng dẫn</a>
+        </div>
+        <div class="hero-meta">
+          <span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+            100% offline, mã nguồn mở MIT
+          </span>
+          <span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+            Nhẹ ~2 MB, tự chạy cùng máy
+          </span>
+          <span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+            Không lỗi từ tiếng Anh
+          </span>
         </div>
       </div>
-      <aside class="kb">
-        <p><strong>V</strong> tiếng Việt · <strong>E</strong> tiếng Anh</p>
-        <p>Telex: <em>viet</em> + dấu → Việt</p>
-        <p>Gõ lặp để gỡ dấu. Esc trả về chữ vừa gõ.</p>
+
+      <aside class="preview-stage" aria-label="Minh họa bộ gõ KeyPod">
+        <div class="kb-topbar">
+          <div class="kb-status">
+            <button type="button" class="kb-mode-btn" id="demo-lang" title="Bấm để chuyển thử V / E">
+              <span class="kb-badge-letter" id="demo-badge">V</span>
+              <span id="demo-lang-label">Tiếng Việt</span>
+            </button>
+          </div>
+          <div class="kb-seg" role="tablist" aria-label="Chọn kiểu gõ minh họa">
+            <button type="button" class="active" data-method="telex">Telex</button>
+            <button type="button" data-method="vni">VNI</button>
+          </div>
+        </div>
+
+        <div class="kb-editor">
+          <div class="kb-editor-head">
+            <span class="kb-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span class="kb-tag" id="demo-tag">Bỏ dấu tự do</span>
+          </div>
+
+          <div class="kb-demo-box">
+            <div class="kb-raw-row">
+              <span>Phím gõ:</span>
+              <span class="kb-keystream" id="demo-keys"></span>
+            </div>
+            <div class="kb-result-row">
+              <div class="kb-output"><span id="demo-out">Việt Nam</span><span class="kb-caret" aria-hidden="true"></span></div>
+            </div>
+            <div class="kb-note" id="demo-note">Gõ dấu ở cuối từ vẫn đặt đúng vị trí nguyên âm chuẩn.</div>
+          </div>
+
+          <div class="kb-presets" role="group" aria-label="Ví dụ gõ thử">
+            <button type="button" class="kb-preset active" data-preset="viet">Việt Nam</button>
+            <button type="button" class="kb-preset" data-preset="en">Từ tiếng Anh</button>
+            <button type="button" class="kb-preset" data-preset="macro">Gõ tắt</button>
+            <button type="button" class="kb-preset" data-preset="undo">Gõ lặp gỡ dấu</button>
+          </div>
+        </div>
+
+        <div class="preview-foot">
+          <span>Đổi nhanh <kbd>Ctrl+Shift</kbd> · Trả chữ thô <kbd>Esc</kbd></span>
+          <span class="preview-chip">v1.0.3</span>
+        </div>
       </aside>
     </section>
   </div>
+
   <main class="wrap">
-    <h2>Dùng hàng ngày</h2>
-    <div class="grid">
-      <div class="card"><h3>Hai kiểu gõ</h3><p>Telex hoặc VNI. Bỏ dấu ở cuối từ cũng được.</p></div>
-      <div class="card"><h3>Từ tiếng Anh</h3><p>Gõ nhầm thành tiếng Việt? KeyPod trả lại từ gốc. Bấm Esc bất cứ lúc nào.</p></div>
-      <div class="card"><h3>Gõ tắt</h3><p>Ví dụ gõ ngắn thành cụm dài, giữ nguyên viết hoa.</p></div>
-      <div class="card"><h3>Chạy cùng máy</h3><p>Mở máy là có bộ gõ. Bật/tắt trong cửa sổ KeyPod.</p></div>
+    <section class="section" id="tinh-nang">
+      <div class="section-head">
+        <h2>Gõ thoải mái mỗi ngày</h2>
+        <p class="sub">Tập trung vào những điều quan trọng nhất của một bộ gõ tiếng Việt hiện đại: nhanh, chuẩn dấu và không làm phiền bạn.</p>
+      </div>
+      <div class="grid">
+        <div class="card hoverable">
+          <div class="ico emerald">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="5" width="20" height="14" rx="2.5" />
+              <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h8" />
+            </svg>
+          </div>
+          <h3>Telex &amp; VNI linh hoạt</h3>
+          <p>Hỗ trợ bỏ dấu tự do ở cuối từ, gõ nhanh <code>tuwong</code> → <strong>tương</strong>, tùy chọn đặt dấu kiểu mới (<em>hoà, khoẻ</em>) hoặc kiểu cũ (<em>hòa, khỏe</em>) và gõ lặp để gỡ dấu.</p>
+        </div>
+
+        <div class="card hoverable">
+          <div class="ico sky">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+              <polyline points="9 12 11 14 15 10" />
+            </svg>
+          </div>
+          <h3>Tự bảo vệ từ tiếng Anh</h3>
+          <p>Kiểm tra cấu trúc âm tiết tiếng Việt để không biến <code>windows</code>, <code>software</code>, <code>class</code>, <code>server</code> thành chữ lỗi. Bấm <kbd>Esc</kbd> bất cứ lúc nào để trả từ gốc.</p>
+        </div>
+
+        <div class="card hoverable">
+          <div class="ico indigo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+            </svg>
+          </div>
+          <h3>Bảng gõ tắt giữ viết hoa</h3>
+          <p>Thêm cụm viết tắt dùng thường xuyên: gõ <code>vn</code> → <strong>Việt Nam</strong>, gõ <code>VN</code> → <strong>VIỆT NAM</strong>. Rất tiện khi soạn hợp đồng, email hay báo cáo.</p>
+        </div>
+
+        <div class="card hoverable">
+          <div class="ico amber">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+            </svg>
+          </div>
+          <h3>Chạy cùng máy &amp; đổi bảng mã</h3>
+          <p>Mặc định Unicode chuẩn, kèm TCVN3, VNI-Windows và công cụ chuyển mã Clipboard nhanh. Tự bật sẵn khi khởi động máy và có thể tắt/bật bằng một cú bấm.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="kieu-go">
+      <div class="section-head">
+        <h2>Quy tắc gõ nhanh Telex &amp; VNI</h2>
+        <p class="sub">Chuyển đổi tức thì giữa hai kiểu gõ phổ biến nhất — gõ lặp lại phím dấu để hoàn tác.</p>
+      </div>
+      <div class="grid">
+        <div class="rule-card">
+          <div class="rule-head">
+            <h3>Kiểu gõ Telex</h3>
+            <span class="rule-pill">Phổ biến</span>
+          </div>
+          <div class="rule-list">
+            <div class="rule-row">
+              <span>Dấu sắc · huyền · hỏi · ngã · nặng</span>
+              <span class="rule-keys"><kbd>s</kbd><kbd>f</kbd><kbd>r</kbd><kbd>x</kbd><kbd>j</kbd></span>
+            </div>
+            <div class="rule-row">
+              <span>Chữ có mũ: â · ê · ô · đ</span>
+              <span class="rule-keys"><kbd>aa</kbd><kbd>ee</kbd><kbd>oo</kbd><kbd>dd</kbd></span>
+            </div>
+            <div class="rule-row">
+              <span>Chữ móc &amp; trăng: ă · ơ · ư</span>
+              <span class="rule-keys"><kbd>aw</kbd><kbd>ow</kbd><kbd>uw</kbd></span>
+            </div>
+            <div class="rule-row">
+              <span>Xóa dấu đang có</span>
+              <span class="rule-keys"><kbd>z</kbd></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="rule-card">
+          <div class="rule-head">
+            <h3>Kiểu gõ VNI</h3>
+            <span class="rule-pill sky">Dùng hàng số</span>
+          </div>
+          <div class="rule-list">
+            <div class="rule-row">
+              <span>Dấu sắc · huyền · hỏi · ngã · nặng</span>
+              <span class="rule-keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd></span>
+            </div>
+            <div class="rule-row">
+              <span>Chữ có mũ: â · ê · ô · đ</span>
+              <span class="rule-keys"><kbd>a6</kbd><kbd>e6</kbd><kbd>o6</kbd><kbd>d9</kbd></span>
+            </div>
+            <div class="rule-row">
+              <span>Chữ móc &amp; trăng: ă · ơ · ư</span>
+              <span class="rule-keys"><kbd>a8</kbd><kbd>o7</kbd><kbd>u7</kbd></span>
+            </div>
+            <div class="rule-row">
+              <span>Xóa dấu đang có</span>
+              <span class="rule-keys"><kbd>0</kbd></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>Ba bước là gõ ngay</h2>
+        <p class="sub">Cài xong dùng liền — không cần tài khoản, không quảng cáo, không chạy ngầm gửi dữ liệu ra ngoài.</p>
+      </div>
+      <div class="grid3">
+        <div class="card">
+          <div class="step-num">1</div>
+          <h3>Tải bộ cài đúng hệ điều hành</h3>
+          <p>Windows dùng file <code>.exe</code> nhấp đúp cài nhanh; Ubuntu, Linux Mint, Debian dùng gói <code>.deb</code> gọn nhẹ.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">2</div>
+          <h3>Chọn Telex hoặc VNI</h3>
+          <p>Mở cửa sổ KeyPod trên khay hệ thống để chọn kiểu gõ, kiểu đặt dấu và thêm từ gõ tắt nếu cần.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">3</div>
+          <h3>Chuyển V / E trong tích tắc</h3>
+          <p>Nhấn <kbd>Ctrl+Shift</kbd> hoặc <kbd>Alt+Z</kbd> để đổi tiếng Việt / tiếng Anh ở bất kỳ ứng dụng nào.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="cta">
+      <div>
+        <h2>Muốn một bộ gõ tiếng Việt nhẹ và gọn gàng hơn?</h2>
+        <p>Tải KeyPod v1.0.3 cho Windows (.exe) hoặc Linux (.deb) — hoàn toàn miễn phí và chạy offline.</p>
+      </div>
+      <div class="row">
+        <a class="btn js-dl" href="download.html">Tải về ngay</a>
+        <a class="btn ghost" href="huong-dan.html">Đọc hướng dẫn</a>
+      </div>
     </div>
   </main>
+
   <footer class="site">
     <div class="foot-inner">
-      <div>KeyPod — bộ gõ tiếng Việt trên máy.</div>
-      <div><a href="huong-dan.html">Hướng dẫn</a><a href="download.html">Tải về</a></div>
-      <div><a href="https://offitpod.pages.dev">OffitPod</a><a href="https://snappod.pages.dev">SnapPod</a></div>
+      <div>
+        <div class="foot-title">KeyPod</div>
+        <p>Bộ gõ tiếng Việt gọn nhẹ, mã nguồn mở MIT, chạy hoàn toàn ngoại tuyến trên máy bạn.</p>
+      </div>
+      <div>
+        <div class="foot-title">Liên kết</div>
+        <a href="huong-dan.html">Hướng dẫn sử dụng</a>
+        <a href="download.html">Tải bản cài đặt</a>
+      </div>
+      <div>
+        <div class="foot-title">Bộ công cụ Pod</div>
+        <a href="https://offitpod.pages.dev">OffitPod — Văn phòng</a>
+        <a href="https://snappod.pages.dev">SnapPod — Chụp màn hình</a>
+      </div>
     </div>
   </footer>
+
   <script>
     (function () {
-      var file = /Win/i.test(navigator.userAgent || '') ? 'downloads/KeyPod-Setup-1.0.3.exe' : 'downloads/keypod_1.0.3_amd64.deb';
-      document.querySelectorAll('.js-dl').forEach(function (a) { a.href = file; a.setAttribute('download', ''); });
+      var file = /Win/i.test(navigator.userAgent || '')
+        ? 'downloads/KeyPod-Setup-1.0.3.exe'
+        : 'downloads/keypod_1.0.3_amd64.deb';
+      document.querySelectorAll('.js-dl').forEach(function (a) {
+        a.href = file;
+        a.setAttribute('download', '');
+      });
+
+      var method = 'telex';
+      var isVi = true;
+      var preset = 'viet';
+
+      var demos = {
+        viet: {
+          tag: 'Bỏ dấu tự do',
+          telex: { keys: ['V', 'i', 'e', 'e', 't', 'j', '␣', 'N', 'a', 'm'], out: 'Việt Nam', raw: 'Vieetj Nam', note: 'Gõ dấu ở cuối từ vẫn đặt đúng vị trí nguyên âm chuẩn.' },
+          vni:   { keys: ['V', 'i', 'e', '6', '5', 't', '␣', 'N', 'a', 'm'], out: 'Việt Nam', raw: 'Vie65t Nam', note: 'Dùng hàng số 1–9 cho dấu và mũ, bỏ dấu tự do cuối từ.' }
+        },
+        en: {
+          tag: 'Bảo vệ từ tiếng Anh',
+          telex: { keys: ['w', 'i', 'n', 'd', 'o', 'w', 's'], out: 'windows', raw: 'windows', note: 'Không biến thành “ưindơs”. Nếu gặp từ lạ, nhấn Esc để trả lại chữ gốc.' },
+          vni:   { keys: ['c', 'l', 'a', 's', 's', '1'], out: 'class1', raw: 'class1', note: 'Nhận diện cấu trúc từ tiếng Anh và tên biến để giữ nguyên bản.' }
+        },
+        macro: {
+          tag: 'Gõ tắt thông minh',
+          telex: { keys: ['v', 'n', '␣', '·', 'V', 'N', '␣'], out: 'Việt Nam · VIỆT NAM', raw: 'vn · VN', note: 'Tự mở rộng cụm dài và giữ đúng kiểu viết hoa của từ viết tắt.' },
+          vni:   { keys: ['v', 'n', '␣', '·', 'V', 'N', '␣'], out: 'Việt Nam · VIỆT NAM', raw: 'vn · VN', note: 'Tự mở rộng cụm dài và giữ đúng kiểu viết hoa của từ viết tắt.' }
+        },
+        undo: {
+          tag: 'Gõ lặp hoàn tác',
+          telex: { keys: ['a', 's', 's', '␣', '·', 'd', 'd', 'd'], out: 'as · dd', raw: 'ass · ddd', note: 'Gõ lặp lại phím dấu thêm một lần để gỡ dấu nhanh mà không cần xóa.' },
+          vni:   { keys: ['a', '1', '1', '␣', '·', 'd', '9', '9'], out: 'a1 · d9', raw: 'a11 · d99', note: 'Gõ lặp phím số một lần nữa để trả về chữ kèm số gốc.' }
+        }
+      };
+
+      var langBtn = document.getElementById('demo-lang');
+      var badgeEl = document.getElementById('demo-badge');
+      var langLabelEl = document.getElementById('demo-lang-label');
+      var tagEl = document.getElementById('demo-tag');
+      var keysEl = document.getElementById('demo-keys');
+      var outEl = document.getElementById('demo-out');
+      var noteEl = document.getElementById('demo-note');
+
+      function renderDemo() {
+        var item = demos[preset][method];
+        langBtn.classList.toggle('en', !isVi);
+        badgeEl.textContent = isVi ? 'V' : 'E';
+        langLabelEl.textContent = isVi ? 'Tiếng Việt' : 'Tiếng Anh';
+        tagEl.textContent = isVi ? demos[preset].tag : 'Đang tạm tắt bỏ dấu (E)';
+        keysEl.innerHTML = item.keys.map(function (k) {
+          return '<kbd>' + k + '</kbd>';
+        }).join('');
+        outEl.textContent = isVi ? item.out : item.raw;
+        noteEl.textContent = isVi
+          ? item.note
+          : 'Ở chế độ E, mọi phím được giữ nguyên bản — bấm nút E hoặc Ctrl+Shift để bật lại tiếng Việt.';
+      }
+
+      langBtn.addEventListener('click', function () {
+        isVi = !isVi;
+        renderDemo();
+      });
+
+      document.querySelectorAll('.kb-seg button').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          method = btn.getAttribute('data-method') || 'telex';
+          document.querySelectorAll('.kb-seg button').forEach(function (b) {
+            b.classList.toggle('active', b === btn);
+          });
+          renderDemo();
+        });
+      });
+
+      document.querySelectorAll('.kb-preset').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          preset = btn.getAttribute('data-preset') || 'viet';
+          isVi = true;
+          document.querySelectorAll('.kb-preset').forEach(function (b) {
+            b.classList.toggle('active', b === btn);
+          });
+          renderDemo();
+        });
+      });
+
+      renderDemo();
     })();
   </script>
 </body>

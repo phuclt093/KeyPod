@@ -3,54 +3,107 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tải KeyPod</title>
+  <title>Tải KeyPod — Windows &amp; Linux</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="stylesheet" href="site-pages.css" />
 </head>
 <body>
-  <nav class="suite">
+  <nav class="suite" aria-label="Bộ công cụ Pod">
     <a href="https://offitpod.pages.dev">OffitPod</a>
     <a href="https://snappod.pages.dev">SnapPod</a>
     <a class="on" href="https://keypod.pages.dev">KeyPod</a>
   </nav>
+
   <header class="top">
-    <a class="brand" href="index.html">KeyPod</a>
+    <a class="brand" href="index.html">
+      <img src="icon.svg" alt="" width="28" height="28" />
+      <span>KeyPod</span>
+    </a>
     <nav class="nav">
+      <a href="index.html">Trang chủ</a>
       <a href="huong-dan.html">Hướng dẫn</a>
       <a href="download.html" class="btn-nav">Tải về</a>
     </nav>
   </header>
-  <main class="wrap page-head">
-    <p class="kicker">Tải về</p>
-    <h1>Chọn máy đang dùng</h1>
+
+  <main class="wrap narrow page-head">
+    <p class="kicker"><span class="kicker-dot"></span>Tải bản cài đặt · v1.0.3</p>
+    <h1>Chọn hệ điều hành bạn đang dùng</h1>
+    <p class="sub">Gọn nhẹ, chạy hoàn toàn offline trên máy và miễn phí theo giấy phép MIT. Windows dùng trình cài <strong>.exe</strong> (~2 MB), Linux (Ubuntu, Mint, Debian…) dùng gói <strong>.deb</strong> (~92 KB).</p>
+
     <div class="os-pick">
       <a class="os-card" id="dl-windows" href="downloads/KeyPod-Setup-1.0.3.exe" download>
-        <div class="os-logo">Win</div>
+        <span class="os-badge">Khuyên dùng cho máy bạn</span>
+        <div class="os-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M3 5.5 10.8 4.4v7.1H3V5.5Zm0 13 7.8 1.1v-7.1H3v6Zm8.9 1.3L21 21v-8.5h-9.1v7.3Zm0-15.6v7.3H21V3l-9.1 1.2Z" />
+          </svg>
+        </div>
         <h3>Windows</h3>
-        <p>File cài .exe</p>
-        <span class="btn">Tải Windows</span>
+        <p>Trình cài đặt <code>KeyPod-Setup-1.0.3.exe</code> cho Windows 10 / 11 (64-bit). Không cần quyền Admin.</p>
+        <span class="btn">Tải bản Windows</span>
       </a>
+
       <a class="os-card" id="dl-linux" href="downloads/keypod_1.0.3_amd64.deb" download>
-        <div class="os-logo">Deb</div>
-        <h3>Linux</h3>
-        <p>Gói .deb</p>
-        <span class="btn">Tải Linux</span>
+        <span class="os-badge">Khuyên dùng cho máy bạn</span>
+        <div class="os-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="14" rx="2.5" />
+            <path d="M7 10l2.5 2L7 14" />
+            <line x1="12" y1="14" x2="16" y2="14" />
+            <line x1="8" y1="21" x2="16" y2="21" />
+            <line x1="12" y1="18" x2="12" y2="21" />
+          </svg>
+        </div>
+        <h3>Linux (.deb)</h3>
+        <p>Gói <code>keypod_1.0.3_amd64.deb</code> cho Ubuntu, Linux Mint, Debian (64-bit). Hỗ trợ gõ trực tiếp X11 &amp; IBus.</p>
+        <span class="btn">Tải bản Linux</span>
       </a>
     </div>
-    <p class="sub" id="osHint"></p>
-    <div class="card">
-      <p><strong>Windows:</strong> chạy file, bấm Next.</p>
-      <p><strong>Linux:</strong></p>
-      <pre>sudo apt install ./keypod_1.0.3_amd64.deb
+
+    <div class="hint-box" id="osHint"></div>
+
+    <section class="section" style="margin-top: 36px;">
+      <div class="guide-card">
+        <h2>Cài nhanh sau khi tải</h2>
+        <p><strong>Windows:</strong> mở trực tiếp file <code>KeyPod-Setup-1.0.3.exe</code> → bấm <strong>Next</strong> → <strong>Install</strong>. KeyPod tự hiện chữ <strong>V</strong> ở khay hệ thống và có thể tự khởi động cùng Windows.</p>
+        <p><strong>Linux (.deb):</strong> nhấp đúp file để cài qua trình cài gói, hoặc chạy nhanh hai lệnh trong Terminal:</p>
+        <pre>sudo apt install ./keypod_1.0.3_amd64.deb
 keypod</pre>
-    </div>
+      </div>
+    </section>
   </main>
+
+  <footer class="site">
+    <div class="foot-inner">
+      <div>
+        <div class="foot-title">KeyPod</div>
+        <p>Bộ gõ tiếng Việt gọn nhẹ, mã nguồn mở MIT, chạy hoàn toàn ngoại tuyến trên máy bạn.</p>
+      </div>
+      <div>
+        <div class="foot-title">Liên kết</div>
+        <a href="index.html">Trang chủ</a>
+        <a href="huong-dan.html">Hướng dẫn sử dụng</a>
+      </div>
+      <div>
+        <div class="foot-title">Bộ công cụ Pod</div>
+        <a href="https://offitpod.pages.dev">OffitPod — Văn phòng</a>
+        <a href="https://snappod.pages.dev">SnapPod — Chụp màn hình</a>
+      </div>
+    </div>
+  </footer>
+
   <script>
     (function () {
       var ua = navigator.userAgent || '';
       var hint = document.getElementById('osHint');
-      if (/Windows/i.test(ua)) { hint.textContent = 'Máy Windows — nên tải .exe.'; document.getElementById('dl-windows').classList.add('os-preferred'); }
-      else if (/Linux/i.test(ua) && !/Android/i.test(ua)) { hint.textContent = 'Máy Linux — nên tải .deb.'; document.getElementById('dl-linux').classList.add('os-preferred'); }
+      if (/Windows/i.test(ua)) {
+        hint.textContent = 'Phát hiện bạn đang dùng Windows — hãy chọn bản cài .exe được đánh dấu ở trên.';
+        document.getElementById('dl-windows').classList.add('os-preferred');
+      } else if (/Linux/i.test(ua) && !/Android/i.test(ua)) {
+        hint.textContent = 'Phát hiện bạn đang dùng Linux — hãy chọn gói .deb được đánh dấu ở trên.';
+        document.getElementById('dl-linux').classList.add('os-preferred');
+      }
     })();
   </script>
 </body>

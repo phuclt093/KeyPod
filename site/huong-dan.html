@@ -3,54 +3,116 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hướng dẫn KeyPod</title>
+  <title>Hướng dẫn sử dụng KeyPod</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="stylesheet" href="site-pages.css" />
 </head>
 <body>
-  <nav class="suite">
+  <nav class="suite" aria-label="Bộ công cụ Pod">
     <a href="https://offitpod.pages.dev">OffitPod</a>
     <a href="https://snappod.pages.dev">SnapPod</a>
     <a class="on" href="https://keypod.pages.dev">KeyPod</a>
   </nav>
+
   <header class="top">
-    <a class="brand" href="index.html">KeyPod</a>
+    <a class="brand" href="index.html">
+      <img src="icon.svg" alt="" width="28" height="28" />
+      <span>KeyPod</span>
+    </a>
     <nav class="nav">
-      <a href="huong-dan.html">Hướng dẫn</a>
+      <a href="index.html">Trang chủ</a>
+      <a href="huong-dan.html" class="active">Hướng dẫn</a>
       <a href="download.html" class="btn-nav">Tải về</a>
     </nav>
   </header>
-  <main class="wrap page-head">
-    <p class="kicker">Trung tâm hướng dẫn</p>
-    <h1>KeyPod — gõ tiếng Việt từng việc</h1>
-    <p class="sub">Bộ gõ trên máy. Cùng họ với OffitPod (văn phòng) và SnapPod (chụp màn hình).</p>
 
-    <h2>1. Cài đặt</h2>
-    <p><strong>Windows:</strong> chạy file .exe, Next → Install. Có thể không cần quyền quản trị. Nên bật tự mở cùng Windows.</p>
-    <p><strong>Linux:</strong> cài file .deb, mở KeyPod trong menu, bật bộ gõ khi hệ thống hỏi (IBus).</p>
-    <p>Sau khi cài, góc khay thường có chữ <strong>V</strong> (tiếng Việt) hoặc <strong>E</strong> (tiếng Anh).</p>
+  <main class="wrap narrow page-head">
+    <p class="kicker"><span class="kicker-dot"></span>Trung tâm hướng dẫn</p>
+    <h1>Hướng dẫn dùng KeyPod từng việc</h1>
+    <p class="sub">Bộ gõ tiếng Việt chạy hoàn toàn trên máy. Cùng họ với <a href="https://offitpod.pages.dev">OffitPod</a> (văn phòng) và <a href="https://snappod.pages.dev">SnapPod</a> (chụp màn hình).</p>
 
-    <h2>2. Chọn Telex hoặc VNI</h2>
-    <p>Mở cửa sổ KeyPod. Telex: dùng s/f/r/x/j cho dấu. VNI: dùng số. Có thể chọn kiểu dấu mới (hoà) hoặc cũ (òa). Gõ lặp cùng phím để gỡ dấu vừa đặt.</p>
+    <nav class="toc" aria-label="Mục lục hướng dẫn">
+      <a href="#cai-dat">1. Cài đặt</a>
+      <a href="#kieu-go">2. Telex &amp; VNI</a>
+      <a href="#tieng-anh">3. Gõ tiếng Anh</a>
+      <a href="#go-tat">4. Gõ tắt</a>
+      <a href="#bang-ma">5. Bảng mã</a>
+      <a href="#su-co">Sự cố thường gặp</a>
+    </nav>
 
-    <h2>3. Đang gõ tiếng Anh</h2>
-    <p>KeyPod cố không biến các từ như class, windows thành chữ Việt. Nếu vẫn sai, bấm <strong>Esc</strong>. Chuyển nhanh sang E trên khay khi viết code hoặc chat tiếng Anh dài.</p>
+    <section class="guide-card" id="cai-dat">
+      <h2>1. Cài đặt &amp; mở lần đầu</h2>
+      <ul class="guide-list">
+        <li><strong>Windows:</strong> chạy file <code>KeyPod-Setup-1.0.3.exe</code> → <strong>Next</strong> → <strong>Install</strong>. Không cần quyền quản trị và nên giữ tùy chọn <em>Tự khởi động cùng Windows</em>.</li>
+        <li><strong>Linux (Ubuntu / Mint / Debian):</strong> cài gói <code>keypod_1.0.3_amd64.deb</code>, mở <strong>KeyPod</strong> trong menu Ứng dụng; bộ gõ sẽ tự chạy trực tiếp trên X11 hoặc bật IBus nếu cần.</li>
+        <li>Sau khi chạy, khay hệ thống sẽ hiện biểu tượng chữ <strong>V</strong> (đang gõ tiếng Việt) hoặc <strong>E</strong> (đang gõ tiếng Anh).</li>
+      </ul>
+    </section>
 
-    <h2>4. Gõ tắt</h2>
-    <p>Trong cài đặt, thêm cặp: viết tắt → cụm đầy đủ. Viết hoa viết tắt thì cụm cũng viết hoa.</p>
+    <section class="guide-card" id="kieu-go">
+      <h2>2. Chọn kiểu gõ Telex hoặc VNI</h2>
+      <p>Mở cửa sổ <strong>KeyPod</strong> từ khay hệ thống để đổi nhanh kiểu gõ và cách đặt dấu:</p>
+      <ul class="guide-list">
+        <li><strong>Telex:</strong> dùng <kbd>s</kbd> <kbd>f</kbd> <kbd>r</kbd> <kbd>x</kbd> <kbd>j</kbd> để bỏ dấu, <kbd>aa</kbd> <kbd>ee</kbd> <kbd>oo</kbd> <kbd>dd</kbd> cho chữ có mũ/đ, <kbd>aw</kbd> <kbd>ow</kbd> <kbd>uw</kbd> cho ă/ơ/ư, <kbd>z</kbd> để xóa dấu.</li>
+        <li><strong>VNI:</strong> dùng số <kbd>1</kbd>–<kbd>5</kbd> cho dấu thanh, <kbd>6</kbd> cho mũ, <kbd>7</kbd> cho móc, <kbd>8</kbd> cho trăng, <kbd>9</kbd> cho đ, <kbd>0</kbd> để xóa dấu.</li>
+        <li><strong>Bỏ dấu tự do &amp; hoàn tác:</strong> có thể bỏ dấu ở cuối từ, chọn kiểu dấu mới (<em>hoà, khoẻ</em>) hoặc cũ (<em>hòa, khỏe</em>). Gõ lặp cùng phím dấu để gỡ dấu vừa đặt.</li>
+      </ul>
+    </section>
 
-    <h2>5. Đổi bảng mã (khi cần)</h2>
-    <p>Mặc định Unicode. Có TCVN3 và chuyển nhanh chữ đang copy. Người dùng văn phòng thường không cần đụng mục này.</p>
+    <section class="guide-card" id="tieng-anh">
+      <h2>3. Đang gõ xen tiếng Anh hoặc lập trình</h2>
+      <ul class="guide-list">
+        <li>KeyPod tự kiểm tra âm tiết tiếng Việt để giữ nguyên các từ tiếng Anh phổ biến như <code>windows</code>, <code>software</code>, <code>browser</code>, <code>class</code>, <code>server</code>.</li>
+        <li>Nếu gặp tên riêng hay từ viết tắt bị thêm dấu ngoài ý muốn, nhấn <kbd>Esc</kbd> để khôi phục nguyên bản phím đã gõ.</li>
+        <li>Khi viết code hoặc chat tiếng Anh dài, nhấn <kbd>Ctrl+Shift</kbd> (hoặc <kbd>Alt+Z</kbd>) để chuyển nhanh sang chế độ <strong>E</strong>.</li>
+      </ul>
+    </section>
 
-    <h2>Sự cố</h2>
-    <div class="faq"><strong>Gõ không ra dấu.</strong> Kiểm tra khay đang là V, không phải E. Linux: bật bộ gõ trong cài đặt ngôn ngữ.</div>
-    <div class="faq"><strong>Cần soạn hợp đồng / chụp màn hình.</strong> <a href="https://offitpod.pages.dev">OffitPod</a> · <a href="https://snappod.pages.dev">SnapPod</a>.</div>
+    <section class="guide-card" id="go-tat">
+      <h2>4. Bảng gõ tắt (Macro)</h2>
+      <p>Mở mục <strong>Gõ tắt</strong> trong cửa sổ KeyPod để thêm cặp từ viết tắt → cụm đầy đủ. Ví dụ:</p>
+      <ul class="guide-list">
+        <li><code>vn</code> → <strong>Việt Nam</strong></li>
+        <li><code>VN</code> → <strong>VIỆT NAM</strong> (tự động giữ viết hoa theo từ bạn gõ)</li>
+        <li><code>tphcm</code> → <strong>TP. Hồ Chí Minh</strong></li>
+      </ul>
+    </section>
+
+    <section class="guide-card" id="bang-ma">
+      <h2>5. Đổi bảng mã &amp; chuyển mã Clipboard</h2>
+      <p>Mặc định KeyPod dùng <strong>Unicode</strong> dựng sẵn — tương thích mọi trình duyệt, Word, Excel và OffitPod. Khi cần mở tài liệu cũ, bạn có thể chuyển sang <strong>TCVN3 (ABC)</strong>, <strong>VNI-Windows</strong> hoặc dùng tính năng <em>Chuyển mã Clipboard</em> ngay trong cửa sổ KeyPod.</p>
+    </section>
+
+    <section class="guide-card" id="su-co">
+      <h2>Sự cố thường gặp</h2>
+      <div class="faq">
+        <strong>Gõ không ra dấu tiếng Việt.</strong> Kiểm tra biểu tượng khay đang là chữ <strong>V</strong> (không phải <strong>E</strong>). Trên Linux, mở lại cửa sổ KeyPod để đảm bảo dịch vụ gõ đang bật.
+      </div>
+      <div class="faq">
+        <strong>Gõ tiếng Anh bị tự thêm dấu ở một từ lạ.</strong> Bấm <kbd>Esc</kbd> ngay sau khi gõ từ đó để trả về chữ gốc, hoặc gõ lặp phím dấu thêm một lần nữa.
+      </div>
+      <div class="faq">
+        <strong>Cần soạn văn bản hay chụp màn hình nhanh?</strong> Dùng cùng bộ công cụ <a href="https://offitpod.pages.dev">OffitPod</a> (soạn thảo &amp; bảng tính) và <a href="https://snappod.pages.dev">SnapPod</a> (chụp &amp; quay màn hình).
+      </div>
+    </section>
   </main>
+
   <footer class="site">
     <div class="foot-inner">
-      <div>KeyPod</div>
-      <div><a href="index.html">Trang chủ</a><a href="download.html">Tải về</a></div>
-      <div><a href="https://offitpod.pages.dev/docs.html">Hướng dẫn OffitPod</a></div>
+      <div>
+        <div class="foot-title">KeyPod</div>
+        <p>Bộ gõ tiếng Việt gọn nhẹ, mã nguồn mở MIT, chạy hoàn toàn ngoại tuyến trên máy bạn.</p>
+      </div>
+      <div>
+        <div class="foot-title">Liên kết</div>
+        <a href="index.html">Trang chủ</a>
+        <a href="download.html">Tải bản cài đặt</a>
+      </div>
+      <div>
+        <div class="foot-title">Bộ công cụ Pod</div>
+        <a href="https://offitpod.pages.dev">OffitPod — Văn phòng</a>
+        <a href="https://snappod.pages.dev">SnapPod — Chụp màn hình</a>
+      </div>
     </div>
   </footer>
 </body>
