@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KeyPod — Bộ gõ tiếng Việt</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="stylesheet" href="site-pages.css" />
+</head>
+<body>
+  <nav class="suite">
+    <a href="https://offitpod.pages.dev">OffitPod</a>
+    <a href="https://snappod.pages.dev">SnapPod</a>
+    <a class="on" href="https://keypod.pages.dev">KeyPod</a>
+  </nav>
+  <header class="top">
+    <a class="brand" href="index.html">KeyPod</a>
+    <nav class="nav">
+      <a href="huong-dan.html">Hướng dẫn</a>
+      <a href="download.html" class="btn-nav">Tải về</a>
+    </nav>
+  </header>
+  <div class="hero-band">
+    <section class="hero">
+      <div>
+        <p class="kicker">Gõ tiếng Việt</p>
+        <h1>Gõ Telex hoặc VNI, chạy trên máy, không cần mạng</h1>
+        <p class="sub">Bộ gõ nhẹ cho Windows và Linux. Tự sửa khi bạn gõ nhầm từ tiếng Anh, có gõ tắt, đổi bảng mã khi cần.</p>
+        <div class="row">
+          <a class="btn js-dl" href="download.html">Tải về</a>
+          <a class="btn ghost" href="huong-dan.html">Cách dùng</a>
+        </div>
+      </div>
+      <aside class="kb">
+        <p><strong>V</strong> tiếng Việt · <strong>E</strong> tiếng Anh</p>
+        <p>Telex: <em>viet</em> + dấu → Việt</p>
+        <p>Gõ lặp để gỡ dấu. Esc trả về chữ vừa gõ.</p>
+      </aside>
+    </section>
+  </div>
+  <main class="wrap">
+    <h2>Dùng hàng ngày</h2>
+    <div class="grid">
+      <div class="card"><h3>Hai kiểu gõ</h3><p>Telex hoặc VNI. Bỏ dấu ở cuối từ cũng được.</p></div>
+      <div class="card"><h3>Từ tiếng Anh</h3><p>Gõ nhầm thành tiếng Việt? KeyPod trả lại từ gốc. Bấm Esc bất cứ lúc nào.</p></div>
+      <div class="card"><h3>Gõ tắt</h3><p>Ví dụ gõ ngắn thành cụm dài, giữ nguyên viết hoa.</p></div>
+      <div class="card"><h3>Chạy cùng máy</h3><p>Mở máy là có bộ gõ. Bật/tắt trong cửa sổ KeyPod.</p></div>
+    </div>
+  </main>
+  <footer class="site">
+    <div class="foot-inner">
+      <div>KeyPod — bộ gõ tiếng Việt trên máy.</div>
+      <div><a href="huong-dan.html">Hướng dẫn</a><a href="download.html">Tải về</a></div>
+      <div><a href="https://offitpod.pages.dev">OffitPod</a><a href="https://snappod.pages.dev">SnapPod</a></div>
+    </div>
+  </footer>
+  <script>
+    (function () {
+      var file = /Win/i.test(navigator.userAgent || '') ? 'downloads/KeyPod-Setup-1.0.3.exe' : 'downloads/keypod_1.0.3_amd64.deb';
+      document.querySelectorAll('.js-dl').forEach(function (a) { a.href = file; a.setAttribute('download', ''); });
+    })();
+  </script>
+</body>
+</html>

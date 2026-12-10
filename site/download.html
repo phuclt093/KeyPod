@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tải KeyPod</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="stylesheet" href="site-pages.css" />
+</head>
+<body>
+  <nav class="suite">
+    <a href="https://offitpod.pages.dev">OffitPod</a>
+    <a href="https://snappod.pages.dev">SnapPod</a>
+    <a class="on" href="https://keypod.pages.dev">KeyPod</a>
+  </nav>
+  <header class="top">
+    <a class="brand" href="index.html">KeyPod</a>
+    <nav class="nav">
+      <a href="huong-dan.html">Hướng dẫn</a>
+      <a href="download.html" class="btn-nav">Tải về</a>
+    </nav>
+  </header>
+  <main class="wrap page-head">
+    <p class="kicker">Tải về</p>
+    <h1>Chọn máy đang dùng</h1>
+    <div class="os-pick">
+      <a class="os-card" id="dl-windows" href="downloads/KeyPod-Setup-1.0.3.exe" download>
+        <div class="os-logo">Win</div>
+        <h3>Windows</h3>
+        <p>File cài .exe</p>
+        <span class="btn">Tải Windows</span>
+      </a>
+      <a class="os-card" id="dl-linux" href="downloads/keypod_1.0.3_amd64.deb" download>
+        <div class="os-logo">Deb</div>
+        <h3>Linux</h3>
+        <p>Gói .deb</p>
+        <span class="btn">Tải Linux</span>
+      </a>
+    </div>
+    <p class="sub" id="osHint"></p>
+    <div class="card">
+      <p><strong>Windows:</strong> chạy file, bấm Next.</p>
+      <p><strong>Linux:</strong></p>
+      <pre>sudo apt install ./keypod_1.0.3_amd64.deb
+keypod</pre>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var ua = navigator.userAgent || '';
+      var hint = document.getElementById('osHint');
+      if (/Windows/i.test(ua)) { hint.textContent = 'Máy Windows — nên tải .exe.'; document.getElementById('dl-windows').classList.add('os-preferred'); }
+      else if (/Linux/i.test(ua) && !/Android/i.test(ua)) { hint.textContent = 'Máy Linux — nên tải .deb.'; document.getElementById('dl-linux').classList.add('os-preferred'); }
+    })();
+  </script>
+</body>
+</html>
