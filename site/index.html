@@ -101,7 +101,7 @@
 
         <div class="preview-foot">
           <span>Đổi nhanh <kbd>Ctrl+Shift</kbd> · Trả chữ thô <kbd>Esc</kbd></span>
-          <span class="preview-chip">v1.0.3</span>
+          <span class="preview-chip">v1.0.4</span>
         </div>
       </aside>
     </section>
@@ -243,7 +243,7 @@
     <div class="cta">
       <div>
         <h2>Muốn một bộ gõ tiếng Việt nhẹ và gọn gàng hơn?</h2>
-        <p>Tải KeyPod v1.0.3 cho Windows (.exe) hoặc Linux (.deb) — hoàn toàn miễn phí và chạy offline.</p>
+        <p>Tải KeyPod v1.0.4 cho Windows (.exe) hoặc Linux (.deb) — hoàn toàn miễn phí, chạy offline và hỗ trợ tự cập nhật 1 chạm.</p>
       </div>
       <div class="row">
         <a class="btn js-dl" href="download.html">Tải về ngay</a>
@@ -274,11 +274,10 @@
   <script>
     (function () {
       var file = /Win/i.test(navigator.userAgent || '')
-        ? 'downloads/KeyPod-Setup-1.0.3.exe'
-        : 'downloads/keypod_1.0.3_amd64.deb';
+        ? 'https://github.com/phuclt093/KeyPod/releases/download/v1.0.4/KeyPod-Setup-1.0.4.exe'
+        : 'https://github.com/phuclt093/KeyPod/releases/download/v1.0.4/keypod_1.0.4_amd64.deb';
       document.querySelectorAll('.js-dl').forEach(function (a) {
         a.href = file;
-        a.setAttribute('download', '');
       });
 
       var method = 'telex';

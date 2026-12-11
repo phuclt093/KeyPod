@@ -13,8 +13,9 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 import gi
 gi.require_version("Gdk", "3.0")
@@ -29,6 +30,7 @@ except Exception:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autostart
+import keypod_updater
 from keypod_core_ffi import CoreEngine, default_config_path, read_macros_from_ini
 
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
@@ -80,10 +82,11 @@ def is_x11_session() -> bool:
 
 
 class SettingsWindow(Gtk.Window):
-    def __init__(self, core: CoreEngine, on_change, x11_active: bool):
-        super().__init__(title="KeyPod — Bộ gõ tiếng Việt (MIT)")
+    def __init__(self, core: CoreEngine, on_change, x11_active: bool, on_check_update=None):
+        super().__init__(title=f"KeyPod v{keypod_updater.get_current_version()} — Bộ gõ tiếng Việt (MIT)")
         self._core = core
         self._on_change = on_change
+        self._on_check_update = on_check_update
         self._x11_active = x11_active
         self._loading = False
         self.set_default_size(500, 560)
@@ -194,12 +197,16 @@ class SettingsWindow(Gtk.Window):
         add_row.pack_start(btn_del, False, False, 0)
         macro_box.pack_start(add_row, False, False, 0)
 
-        # ---- Nút lưu / thu gọn xuống khay ----
+        # ---- Nút lưu / kiểm tra cập nhật / thu gọn xuống khay ----
         btn_bar = Gtk.Box(spacing=8)
         if not self._x11_active:
             btn_ibus = Gtk.Button(label="Kích hoạt bộ gõ IBus (Wayland)")
             btn_ibus.connect("clicked", self._on_activate_ibus)
             btn_bar.pack_start(btn_ibus, False, False, 0)
+
+        self._btn_update = Gtk.Button(label="Kiểm tra cập nhật")
+        self._btn_update.connect("clicked", self._on_click_update)
+        btn_bar.pack_start(self._btn_update, False, False, 0)
 
         btn_bar.pack_start(Gtk.Box(), True, True, 0)
 
@@ -281,6 +288,14 @@ class SettingsWindow(Gtk.Window):
             model.remove(it)
             self._on_save(None)
 
+    def _on_click_update(self, _btn) -> None:
+        if self._on_check_update:
+            self._on_check_update(True)
+
+    def set_update_button_label(self, text: str, sensitive: bool = True) -> None:
+        self._btn_update.set_label(text)
+        self._btn_update.set_sensitive(sensitive)
+
     def _on_activate_ibus(self, _btn) -> None:
         msg = "Đã khởi động lại IBus và chọn KeyPod!"
         try:
@@ -328,7 +343,14 @@ class KeyPodTray:
         self._start_x11_daemon()
         atexit.register(self._stop_x11_daemon)
 
-        self._win = SettingsWindow(self._core, self._refresh_ui, x11_active=self._x11_proc is not None)
+        self._updating = False
+        self._latest_release: Optional[Dict] = None
+        self._win = SettingsWindow(
+            self._core,
+            self._refresh_ui,
+            x11_active=self._x11_proc is not None,
+            on_check_update=self.check_for_updates,
+        )
         self._menu = self._build_menu()
 
         if AppIndicator is not None:
@@ -349,6 +371,7 @@ class KeyPodTray:
         self._refresh_ui()
         self._start_ipc_server()
         GLib.timeout_add(500, self._poll_config)
+        GLib.timeout_add_seconds(12, self._schedule_background_update_check)
 
     def _start_x11_daemon(self) -> None:
         if not is_x11_session():
@@ -447,6 +470,10 @@ class KeyPodTray:
         item_cfg.connect("activate", lambda *_: self.show_settings())
         menu.append(item_cfg)
 
+        self._item_update = Gtk.MenuItem(label=f"Kiểm tra cập nhật… (v{keypod_updater.get_current_version()})")
+        self._item_update.connect("activate", lambda *_: self.check_for_updates(True))
+        menu.append(self._item_update)
+
         item_quit = Gtk.MenuItem(label="Thoát KeyPod")
         item_quit.connect("activate", lambda *_: self._quit())
         menu.append(item_quit)
@@ -482,6 +509,139 @@ class KeyPodTray:
             converted = self._core.convert_text(text, src, dst)
             cb.set_text(converted, -1)
             cb.store()
+
+    def _schedule_background_update_check(self) -> bool:
+        if keypod_updater.should_background_check():
+            self.check_for_updates(interactive=False)
+        return False
+
+    def check_for_updates(self, interactive: bool = True) -> None:
+        if self._updating:
+            return
+        self._updating = True
+        if interactive:
+            self._win.set_update_button_label("Đang kiểm tra…", False)
+
+        def worker():
+            try:
+                info = keypod_updater.fetch_latest_release()
+                keypod_updater.save_meta({"last_check": time.time()})
+                GLib.idle_add(self._on_update_checked, info, None, interactive)
+            except Exception as exc:
+                GLib.idle_add(self._on_update_checked, None, str(exc), interactive)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_update_checked(self, info: Optional[Dict], err: Optional[str], interactive: bool) -> bool:
+        self._updating = False
+        self._win.set_update_button_label("Kiểm tra cập nhật", True)
+
+        if err or not info:
+            if interactive:
+                dlg = Gtk.MessageDialog(
+                    transient_for=self._win if self._win.get_visible() else None,
+                    flags=0,
+                    message_type=Gtk.MessageType.WARNING,
+                    buttons=Gtk.ButtonsType.NONE,
+                    text="Không kiểm tra được cập nhật KeyPod",
+                )
+                dlg.format_secondary_text(f"{err or 'Lỗi mạng'}\n\nBạn có thể mở trang tải để kiểm tra thủ công.")
+                dlg.add_button("Mở trang tải về", 1)
+                dlg.add_button("Đóng", Gtk.ResponseType.CLOSE)
+                if dlg.run() == 1:
+                    keypod_updater.open_download_page()
+                dlg.destroy()
+            return False
+
+        self._latest_release = info
+        if not info.get("update_available"):
+            if interactive:
+                dlg = Gtk.MessageDialog(
+                    transient_for=self._win if self._win.get_visible() else None,
+                    flags=0,
+                    message_type=Gtk.MessageType.INFO,
+                    buttons=Gtk.ButtonsType.OK,
+                    text=f"KeyPod đã là phiên bản mới nhất (v{info['current_version']})",
+                )
+                dlg.format_secondary_text("Không có bản phát hành nào mới hơn.")
+                dlg.run()
+                dlg.destroy()
+            return False
+
+        latest = info["latest_version"]
+        self._item_update.set_label(f"Cập nhật KeyPod v{latest}…")
+        self._win.set_update_button_label(f"Cập nhật v{latest}", True)
+
+        if not interactive:
+            skipped = keypod_updater.load_meta().get("skipped_version")
+            if skipped == latest:
+                return False
+
+        dlg = Gtk.MessageDialog(
+            transient_for=self._win if self._win.get_visible() else None,
+            flags=0,
+            message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.NONE,
+            text=f"Đã có bản KeyPod v{latest}!",
+        )
+        notes = f"\n\nGhi chú phiên bản:\n{info['release_notes']}" if info.get("release_notes") else ""
+        dlg.format_secondary_text(
+            f"Phiên bản hiện tại: v{info['current_version']}\nPhiên bản mới: v{latest}{notes}"
+        )
+        dlg.add_button("Tải & Cập nhật ngay", 1)
+        if not interactive:
+            dlg.add_button("Bỏ qua bản này", 2)
+        else:
+            dlg.add_button("Mở trang tải về", 3)
+        dlg.add_button("Để sau", Gtk.ResponseType.CANCEL)
+        resp = dlg.run()
+        dlg.destroy()
+
+        if resp == 1:
+            self._download_and_install(info)
+        elif resp == 2:
+            keypod_updater.save_meta({"skipped_version": latest})
+        elif resp == 3:
+            keypod_updater.open_download_page(info.get("release_url") or keypod_updater.DOWNLOAD_PAGE)
+        return False
+
+    def _download_and_install(self, info: Dict) -> None:
+        asset = info.get("asset")
+        if not asset:
+            keypod_updater.open_download_page(info.get("release_url") or keypod_updater.DOWNLOAD_PAGE)
+            return
+
+        self._updating = True
+        self._win.set_update_button_label("Đang tải cập nhật…", False)
+
+        def worker():
+            try:
+                deb_path = keypod_updater.download_deb(asset)
+                GLib.idle_add(self._win.set_update_button_label, "Đang cài đặt…", False)
+                ok, msg = keypod_updater.install_deb(deb_path)
+                GLib.idle_add(self._on_install_done, ok, msg)
+            except Exception as exc:
+                GLib.idle_add(self._on_install_done, False, f"Tải hoặc cài đặt thất bại: {exc}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_install_done(self, ok: bool, msg: str) -> bool:
+        self._updating = False
+        self._win.set_update_button_label("Kiểm tra cập nhật", True)
+        if ok:
+            # postinst của gói .deb KeyPod tự khởi động lại KeyPod mới
+            return False
+        dlg = Gtk.MessageDialog(
+            transient_for=self._win if self._win.get_visible() else None,
+            flags=0,
+            message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.OK,
+            text="Cập nhật KeyPod",
+        )
+        dlg.format_secondary_text(msg)
+        dlg.run()
+        dlg.destroy()
+        return False
 
     def _poll_config(self) -> bool:
         if self._core.reload_if_changed():

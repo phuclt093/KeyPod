@@ -221,6 +221,10 @@ static CGEventRef eventTapCallback(CGEventTapProxy, CGEventType type, CGEventRef
     CGEventTapEnable(g_event_tap, true);
     CFRelease(src);
   }
+
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    [self checkForUpdatesInteractive:NO];
+  });
 }
 
 - (void)activeAppChanged:(NSNotification*)note {
@@ -263,6 +267,115 @@ static CGEventRef eventTapCallback(CGEventTapProxy, CGEventType type, CGEventRef
   auto c = g_engine.config(); c.auto_start = next; g_engine.set_config(c); keypod::save_config(c);
   [self refreshMenu];
 }
+static NSString* currentAppVersion() {
+  NSString* v = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+  return (v && [v length] > 0) ? v : @"1.0.3";
+}
+
+static NSComparisonResult compareVersions(NSString* a, NSString* b) {
+  NSString* ca = [[a stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+      stringByReplacingOccurrencesOfString:@"v" withString:@"" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:NSMakeRange(0, [a length])];
+  NSString* cb = [[b stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+      stringByReplacingOccurrencesOfString:@"v" withString:@"" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:NSMakeRange(0, [b length])];
+  return [ca compare:cb options:NSNumericSearch];
+}
+
+- (void)checkForUpdatesInteractive:(BOOL)interactive {
+  NSURL* url = [NSURL URLWithString:@"https://api.github.com/repos/phuclt093/KeyPod/releases/latest"];
+  NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
+  [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+  [req setValue:[NSString stringWithFormat:@"KeyPod/%@", currentAppVersion()] forHTTPHeaderField:@"User-Agent"];
+  req.timeoutInterval = 12.0;
+
+  [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData* data, NSURLResponse* resp, NSError* err) {
+    if (err || !data) {
+      if (interactive) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          NSAlert* alert = [[NSAlert alloc] init];
+          alert.messageText = @"Không kiểm tra được cập nhật KeyPod";
+          alert.informativeText = @"Không kết nối được tới máy chủ GitHub. Bạn có thể mở trang tải để kiểm tra thủ công.";
+          [alert addButtonWithTitle:@"Mở trang tải về"];
+          [alert addButtonWithTitle:@"Đóng"];
+          if ([alert runModal] == NSAlertFirstButtonReturn) {
+            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://keypod.pages.dev/download.html"]];
+          }
+        });
+      }
+      return;
+    }
+
+    NSDictionary* json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    NSString* tag = [json isKindOfClass:[NSDictionary class]] ? json[@"tag_name"] : nil;
+    if (![tag isKindOfClass:[NSString class]] || [tag length] == 0) return;
+
+    NSString* cur = currentAppVersion();
+    NSString* latest = ([tag hasPrefix:@"v"] || [tag hasPrefix:@"V"]) ? [tag substringFromIndex:1] : tag;
+    BOOL hasUpdate = (compareVersions(latest, cur) == NSOrderedDescending);
+    NSString* releaseUrl = [json[@"html_url"] isKindOfClass:[NSString class]] ? json[@"html_url"] : @"https://keypod.pages.dev/download.html";
+
+    NSString* dmgUrl = nil;
+    NSString* dmgName = nil;
+    NSArray* assets = [json[@"assets"] isKindOfClass:[NSArray class]] ? json[@"assets"] : @[];
+    for (NSDictionary* a in assets) {
+      NSString* name = a[@"name"];
+      NSString* dl = a[@"browser_download_url"];
+      if ([name isKindOfClass:[NSString class]] && [dl isKindOfClass:[NSString class]] &&
+          [[name lowercaseString] hasSuffix:@".dmg"]) {
+        dmgName = name;
+        dmgUrl = dl;
+        break;
+      }
+    }
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (!hasUpdate) {
+        if (interactive) {
+          NSAlert* alert = [[NSAlert alloc] init];
+          alert.messageText = [NSString stringWithFormat:@"KeyPod đã là phiên bản mới nhất (v%@)", cur];
+          alert.informativeText = @"Chưa có bản phát hành nào mới hơn.";
+          [alert addButtonWithTitle:@"Đóng"];
+          [alert runModal];
+        }
+        return;
+      }
+
+      NSAlert* alert = [[NSAlert alloc] init];
+      alert.messageText = [NSString stringWithFormat:@"Đã có bản KeyPod v%@!", latest];
+      alert.informativeText = [NSString stringWithFormat:@"Phiên bản hiện tại: v%@\nBấm \"Tải & Mở bộ cài\" để tải gói .dmg và kéo vào Applications.", cur];
+      [alert addButtonWithTitle:@"Tải & Mở bộ cài"];
+      [alert addButtonWithTitle:@"Để sau"];
+      if ([alert runModal] != NSAlertFirstButtonReturn) return;
+
+      if (!dmgUrl) {
+        [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:releaseUrl]];
+        return;
+      }
+      NSURL* dlUrl = [NSURL URLWithString:dmgUrl];
+      [[[NSURLSession sharedSession] downloadTaskWithURL:dlUrl completionHandler:^(NSURL* loc, NSURLResponse* r2, NSError* e2) {
+        if (e2 || !loc) {
+          dispatch_async(dispatch_get_main_queue(), ^{
+            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:releaseUrl]];
+          });
+          return;
+        }
+        NSString* dlDir = [NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"];
+        NSString* dest = [dlDir stringByAppendingPathComponent:(dmgName ?: @"KeyPod-update.dmg")];
+        NSFileManager* fm = [NSFileManager defaultManager];
+        [fm removeItemAtPath:dest error:nil];
+        if ([fm moveItemAtURL:loc toURL:[NSURL fileURLWithPath:dest] error:nil]) {
+          dispatch_async(dispatch_get_main_queue(), ^{
+            [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:dest]];
+          });
+        }
+      }] resume];
+    });
+  }] resume];
+}
+
+- (void)checkForUpdates {
+  [self checkForUpdatesInteractive:YES];
+}
+
 - (void)openConfig {
   keypod::save_config(g_engine.config());
   NSString* p = [NSString stringWithUTF8String:keypod::default_config_path().c_str()];
@@ -311,6 +424,7 @@ static CGEventRef eventTapCallback(CGEventTapProxy, CGEventType type, CGEventRef
   [m addItem:[NSMenuItem separatorItem]];
   addItem(@"Khởi động cùng macOS", @selector(toggleAutoStart), isAutoStartEnabled());
   addItem(@"Mở file cấu hình & bảng gõ tắt…", @selector(openConfig), false);
+  addItem([NSString stringWithFormat:@"Kiểm tra cập nhật… (v%@)", currentAppVersion()], @selector(checkForUpdates), false);
   [m addItem:[NSMenuItem separatorItem]];
   NSMenuItem* quit = [[NSMenuItem alloc] initWithTitle:@"Thoát KeyPod" action:@selector(terminate:) keyEquivalent:@"q"];
   [m addItem:quit];

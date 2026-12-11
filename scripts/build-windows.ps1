@@ -1,14 +1,18 @@
 ﻿param(
-  [string]$Version = "1.0.0"
+  [string]$Version = ""
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
+if (-not $Version) {
+  $VerFile = Join-Path $Root "VERSION"
+  if (Test-Path $VerFile) { $Version = (Get-Content $VerFile -TotalCount 1).Trim() } else { $Version = "1.0.3" }
+}
 $Build = Join-Path $Root "build-win"
 $Dist = Join-Path $Root "dist"
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 
-Write-Host "==> 1. Đang build KeyPod.exe (Portable Win32, không cần runtime ngoài)..."
-cmake -S $Root -B $Build -DCMAKE_BUILD_TYPE=Release
+Write-Host "==> 1. Đang build KeyPod.exe v$Version (Portable Win32, không cần runtime ngoài)..."
+cmake -S $Root -B $Build -DCMAKE_BUILD_TYPE=Release "-DKEYPOD_APP_VERSION=$Version"
 cmake --build $Build --config Release
 ctest --test-dir $Build -C Release --output-on-failure
 

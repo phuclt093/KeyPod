@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
-project(KeyPod VERSION 1.0.0 LANGUAGES CXX)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" KEYPOD_FILE_VERSION LIMIT_COUNT 1)
+string(STRIP "${KEYPOD_FILE_VERSION}" KEYPOD_FILE_VERSION)
+if(NOT KEYPOD_FILE_VERSION)
+  set(KEYPOD_FILE_VERSION "1.0.4")
+endif()
+set(KEYPOD_APP_VERSION "${KEYPOD_FILE_VERSION}" CACHE STRING "KeyPod application version")
+project(KeyPod VERSION ${KEYPOD_FILE_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,7 +37,8 @@ if(WIN32)
   add_executable(KeyPod WIN32
     platform/windows/main.cpp
   )
-  target_link_libraries(KeyPod PRIVATE keypod_core_static user32 gdi32 shell32 advapi32 comctl32)
+  target_compile_definitions(KeyPod PRIVATE KEYPOD_VERSION_STR="${KEYPOD_APP_VERSION}")
+  target_link_libraries(KeyPod PRIVATE keypod_core_static user32 gdi32 shell32 advapi32 comctl32 winhttp)
   if(MSVC)
     target_sources(KeyPod PRIVATE platform/windows/keypod.manifest)
     target_compile_options(KeyPod PRIVATE /utf-8)

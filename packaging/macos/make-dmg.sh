@@ -4,7 +4,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${KEYPOD_VERSION:-1.0.0}"
+DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo 1.0.3)"
+VERSION="${KEYPOD_VERSION:-$DEFAULT_VER}"
 OUT_DIR="$ROOT_DIR/dist"
 STAGE="$ROOT_DIR/build-macos/dmg-stage"
 APP_DIR="$ROOT_DIR/build-macos/KeyPod.app"

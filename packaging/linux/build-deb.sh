@@ -3,7 +3,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${KEYPOD_VERSION:-1.0.0}"
+DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo 1.0.3)"
+VERSION="${KEYPOD_VERSION:-$DEFAULT_VER}"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 PKG_NAME="keypod_${VERSION}_${ARCH}"
 STAGE="$ROOT_DIR/build/deb-stage/$PKG_NAME"
@@ -35,7 +36,9 @@ fi
 cp "$ROOT_DIR/platform/linux/keypod_core_ffi.py" "$STAGE/usr/share/keypod/"
 cp "$ROOT_DIR/platform/linux/keypod_ibus.py" "$STAGE/usr/share/keypod/"
 cp "$ROOT_DIR/platform/linux/keypod_tray.py" "$STAGE/usr/share/keypod/"
+cp "$ROOT_DIR/platform/linux/keypod_updater.py" "$STAGE/usr/share/keypod/"
 cp "$ROOT_DIR/platform/linux/autostart.py" "$STAGE/usr/share/keypod/"
+printf '%s\n' "${VERSION}" > "$STAGE/usr/share/keypod/VERSION"
 cp "$ROOT_DIR/platform/linux/icons/"*.svg "$STAGE/usr/share/keypod/icons/"
 cp "$ROOT_DIR/platform/linux/icons/keypod-vi.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/keypod.svg"
 cp "$ROOT_DIR/LICENSE" "$STAGE/usr/share/doc/keypod/copyright"

@@ -21,7 +21,9 @@ fi
 cp "$ROOT_DIR/platform/linux/keypod_core_ffi.py" "$APP_DIR/"
 cp "$ROOT_DIR/platform/linux/keypod_ibus.py" "$APP_DIR/"
 cp "$ROOT_DIR/platform/linux/keypod_tray.py" "$APP_DIR/"
+cp "$ROOT_DIR/platform/linux/keypod_updater.py" "$APP_DIR/"
 cp "$ROOT_DIR/platform/linux/autostart.py" "$APP_DIR/"
+cp "$ROOT_DIR/VERSION" "$APP_DIR/VERSION"
 cp "$ROOT_DIR/platform/linux/icons/"*.svg "$APP_DIR/icons/"
 chmod +x "$APP_DIR/keypod_ibus.py" "$APP_DIR/keypod_tray.py"
 

@@ -14,24 +14,38 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <winhttp.h>
 
+#include <atomic>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
 #include <cwchar>
 #include <cwctype>
-#include <cstring>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include "keypod_core.hpp"
+
+#ifndef KEYPOD_VERSION_STR
+#define KEYPOD_VERSION_STR "1.0.3"
+#endif
 
 namespace {
 
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_APP_SYNC_UI = WM_APP + 2;
 constexpr UINT WM_APP_SAVE_AND_SYNC = WM_APP + 3;
+constexpr UINT WM_APP_UPDATE_CHECKED = WM_APP + 4;
+constexpr UINT WM_APP_UPDATE_DOWNLOADED = WM_APP + 5;
 constexpr UINT_PTR IDT_TRAY_RETRY = 1;
+constexpr UINT_PTR IDT_UPDATE_CHECK = 2;
 constexpr ULONG_PTR KEYPOD_EVENT_TAG = 0x4B504F44;  // "KPOD"
 constexpr wchar_t MAIN_WND_CLASS[] = L"KeyPodMainClass";
+constexpr wchar_t KEYPOD_DOWNLOAD_URL[] = L"https://keypod.pages.dev/download.html";
 
 enum MenuId : UINT {
   IDM_OPEN_UI = 1000,
@@ -49,6 +63,7 @@ enum MenuId : UINT {
   IDM_CONV_VNI,
   IDM_AUTOSTART,
   IDM_OPEN_CONFIG,
+  IDM_CHECK_UPDATE,
   IDM_EXIT,
 };
 
@@ -69,6 +84,7 @@ enum CtrlId : int {
   IDC_CHK_AUTOSTART,
   IDC_LBL_ADMIN_NOTE,
   IDC_BTN_OPEN_CONFIG,
+  IDC_BTN_CHECK_UPDATE,
   IDC_BTN_HIDE_TRAY,
   IDC_BTN_EXIT,
 };
@@ -109,6 +125,9 @@ HWND g_chk_telex_w = nullptr;
 HWND g_chk_per_app = nullptr;
 HWND g_chk_macro = nullptr;
 HWND g_chk_autostart = nullptr;
+HWND g_btn_check_update = nullptr;
+std::atomic<bool> g_update_busy{false};
+std::wstring g_available_update_ver;
 
 int S(int px) {
   return MulDiv(px, static_cast<int>(g_dpi), 96);
@@ -279,6 +298,333 @@ bool set_autostart(bool enable) {
   }
   RegCloseKey(key);
   return r == ERROR_SUCCESS;
+}
+
+// ---- Trình tự kiểm tra & tự cập nhật qua WinHTTP (0 phụ thuộc ngoài) ----
+struct UpdateCheckResult {
+  bool interactive = false;
+  bool ok = false;
+  bool update_available = false;
+  bool is_setup_installer = true;
+  std::string latest_version;
+  std::string download_url;
+  std::string release_url;
+  std::wstring error_msg;
+};
+
+struct UpdateDownloadResult {
+  bool ok = false;
+  bool is_setup_installer = true;
+  std::wstring file_path;
+  std::wstring error_msg;
+};
+
+struct SemVer {
+  int major = 0;
+  int minor = 0;
+  int patch = 0;
+};
+
+SemVer parse_semver(const std::string& raw) {
+  SemVer v{};
+  size_t i = 0;
+  while (i < raw.size() && (raw[i] == 'v' || raw[i] == 'V' || raw[i] == ' ')) ++i;
+  int nums[3] = {0, 0, 0};
+  int part = 0;
+  while (i < raw.size() && part < 3) {
+    if (std::isdigit(static_cast<unsigned char>(raw[i]))) {
+      nums[part] = nums[part] * 10 + (raw[i] - '0');
+    } else if (raw[i] == '.') {
+      ++part;
+    } else {
+      break;
+    }
+    ++i;
+  }
+  v.major = nums[0];
+  v.minor = nums[1];
+  v.patch = nums[2];
+  return v;
+}
+
+int compare_semver_str(const std::string& a, const std::string& b) {
+  SemVer va = parse_semver(a);
+  SemVer vb = parse_semver(b);
+  if (va.major != vb.major) return va.major > vb.major ? 1 : -1;
+  if (va.minor != vb.minor) return va.minor > vb.minor ? 1 : -1;
+  if (va.patch != vb.patch) return va.patch > vb.patch ? 1 : -1;
+  return 0;
+}
+
+std::string json_extract_string(const std::string& json, const std::string& key, size_t start_pos = 0, size_t* next_pos = nullptr) {
+  std::string pat = "\"" + key + "\"";
+  size_t pos = json.find(pat, start_pos);
+  if (pos == std::string::npos) return {};
+  pos = json.find(':', pos + pat.size());
+  if (pos == std::string::npos) return {};
+  pos = json.find('"', pos + 1);
+  if (pos == std::string::npos) return {};
+  ++pos;
+  std::string out;
+  while (pos < json.size()) {
+    char c = json[pos++];
+    if (c == '\\' && pos < json.size()) {
+      char n = json[pos++];
+      if (n == '"' || n == '\\' || n == '/') out.push_back(n);
+      else if (n == 'n') out.push_back('\n');
+      else if (n == 'r') out.push_back('\r');
+      else if (n == 't') out.push_back('\t');
+      else out.push_back(n);
+    } else if (c == '"') {
+      if (next_pos) *next_pos = pos;
+      return out;
+    } else {
+      out.push_back(c);
+    }
+  }
+  return {};
+}
+
+std::string to_lower_ascii(std::string s) {
+  for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+bool winhttp_fetch(const std::wstring& url, std::string* out_body, const std::wstring* save_file_path, std::wstring& out_err) {
+  URL_COMPONENTSW uc{};
+  uc.dwStructSize = sizeof(uc);
+  wchar_t host[256]{};
+  wchar_t path[2048]{};
+  wchar_t extra[2048]{};
+  uc.lpszHostName = host;
+  uc.dwHostNameLength = ARRAYSIZE(host);
+  uc.lpszUrlPath = path;
+  uc.dwUrlPathLength = ARRAYSIZE(path);
+  uc.lpszExtraInfo = extra;
+  uc.dwExtraInfoLength = ARRAYSIZE(extra);
+  if (!WinHttpCrackUrl(url.c_str(), static_cast<DWORD>(url.size()), 0, &uc)) {
+    out_err = L"URL cập nhật không hợp lệ.";
+    return false;
+  }
+  std::wstring full_path = std::wstring(uc.lpszUrlPath) + std::wstring(uc.lpszExtraInfo);
+
+  std::wstring ua = L"KeyPod/" + utf8_to_wide(KEYPOD_VERSION_STR);
+  HINTERNET hSession = WinHttpOpen(ua.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+  if (!hSession) {
+    hSession = WinHttpOpen(ua.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+  }
+  if (!hSession) {
+    out_err = L"Không khởi tạo được kết nối mạng (WinHTTP).";
+    return false;
+  }
+
+  DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+  WinHttpSetOption(hSession, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy, sizeof(redirect_policy));
+  WinHttpSetTimeouts(hSession, 10000, 10000, 15000, 60000);
+
+  HINTERNET hConnect = WinHttpConnect(hSession, uc.lpszHostName, uc.nPort, 0);
+  if (!hConnect) {
+    WinHttpCloseHandle(hSession);
+    out_err = L"Không kết nối được tới máy chủ GitHub.";
+    return false;
+  }
+
+  DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
+  HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", full_path.c_str(), nullptr,
+                                          WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+  if (!hRequest) {
+    WinHttpCloseHandle(hConnect);
+    WinHttpCloseHandle(hSession);
+    out_err = L"Không tạo được yêu cầu HTTP.";
+    return false;
+  }
+
+  const wchar_t* headers = save_file_path ? WINHTTP_NO_ADDITIONAL_HEADERS : L"Accept: application/vnd.github+json\r\n";
+  DWORD headers_len = save_file_path ? 0 : static_cast<DWORD>(-1);
+  bool ok = false;
+  if (WinHttpSendRequest(hRequest, headers, headers_len, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+      WinHttpReceiveResponse(hRequest, nullptr)) {
+    DWORD status = 0;
+    DWORD status_sz = sizeof(status);
+    WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_sz, WINHTTP_NO_HEADER_INDEX);
+    if (status >= 200 && status < 300) {
+      HANDLE hFile = INVALID_HANDLE_VALUE;
+      if (save_file_path) {
+        hFile = CreateFileW(save_file_path->c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (hFile == INVALID_HANDLE_VALUE) {
+          out_err = L"Không tạo được tệp tạm để lưu bản cập nhật.";
+        }
+      }
+      if (!save_file_path || hFile != INVALID_HANDLE_VALUE) {
+        std::vector<char> buf(65536);
+        DWORD total_written = 0;
+        ok = true;
+        for (;;) {
+          DWORD avail = 0;
+          if (!WinHttpQueryDataAvailable(hRequest, &avail)) {
+            ok = false;
+            out_err = L"Mất kết nối trong lúc tải dữ liệu.";
+            break;
+          }
+          if (avail == 0) break;
+          DWORD to_read = avail < buf.size() ? avail : static_cast<DWORD>(buf.size());
+          DWORD read_bytes = 0;
+          if (!WinHttpReadData(hRequest, buf.data(), to_read, &read_bytes) || read_bytes == 0) break;
+          if (out_body) {
+            out_body->append(buf.data(), read_bytes);
+          }
+          if (hFile != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            if (!WriteFile(hFile, buf.data(), read_bytes, &written, nullptr) || written != read_bytes) {
+              ok = false;
+              out_err = L"Lỗi ghi tệp cài đặt xuống ổ đĩa.";
+              break;
+            }
+            total_written += written;
+          }
+        }
+        if (hFile != INVALID_HANDLE_VALUE) {
+          CloseHandle(hFile);
+          if (!ok || total_written == 0) {
+            DeleteFileW(save_file_path->c_str());
+            if (ok) {
+              ok = false;
+              out_err = L"Tệp cập nhật tải về rỗng.";
+            }
+          }
+        }
+      }
+    } else {
+      wchar_t msg[96]{};
+      swprintf_s(msg, L"Máy chủ trả về mã lỗi HTTP %lu.", status);
+      out_err = msg;
+    }
+  } else {
+    out_err = L"Không thể kết nối Internet hoặc máy chủ cập nhật.";
+  }
+
+  WinHttpCloseHandle(hRequest);
+  WinHttpCloseHandle(hConnect);
+  WinHttpCloseHandle(hSession);
+  return ok;
+}
+
+bool should_auto_check_update_today() {
+  HKEY key = nullptr;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\KeyPod", 0, KEY_READ, &key) != ERROR_SUCCESS) {
+    return true;
+  }
+  DWORD last_ts = 0;
+  DWORD sz = sizeof(last_ts);
+  LONG r = RegQueryValueExW(key, L"LastUpdateCheck", nullptr, nullptr, reinterpret_cast<BYTE*>(&last_ts), &sz);
+  RegCloseKey(key);
+  if (r != ERROR_SUCCESS) return true;
+  std::time_t now = std::time(nullptr);
+  return (now - static_cast<std::time_t>(last_ts)) >= 24 * 60 * 60;
+}
+
+void save_last_update_check_now() {
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\KeyPod", 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) == ERROR_SUCCESS) {
+    DWORD now_ts = static_cast<DWORD>(std::time(nullptr));
+    RegSetValueExW(key, L"LastUpdateCheck", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&now_ts), sizeof(now_ts));
+    RegCloseKey(key);
+  }
+}
+
+void start_check_update_async(bool interactive) {
+  if (g_update_busy.exchange(true)) return;
+  if (interactive && g_btn_check_update) {
+    SetWindowTextW(g_btn_check_update, L"Đang kiểm tra…");
+    EnableWindow(g_btn_check_update, FALSE);
+  }
+  HWND target = g_hwnd;
+  std::thread([interactive, target]() {
+    auto* res = new UpdateCheckResult();
+    res->interactive = interactive;
+    std::string body;
+    std::wstring err;
+    if (winhttp_fetch(L"https://api.github.com/repos/phuclt093/KeyPod/releases/latest", &body, nullptr, err)) {
+      std::string tag = json_extract_string(body, "tag_name");
+      std::string html_url = json_extract_string(body, "html_url");
+      if (!tag.empty()) {
+        std::string ver = (tag[0] == 'v' || tag[0] == 'V') ? tag.substr(1) : tag;
+        res->ok = true;
+        res->latest_version = ver;
+        res->release_url = html_url.empty() ? "https://keypod.pages.dev/download.html" : html_url;
+        res->update_available = compare_semver_str(ver, KEYPOD_VERSION_STR) > 0;
+
+        // Quét danh sách asset để chọn KeyPod-Setup-*.exe (fallback KeyPod-Portable-*.exe)
+        std::string setup_url;
+        std::string portable_url;
+        std::string any_exe_url;
+        size_t pos = 0;
+        while (pos < body.size()) {
+          size_t next = pos;
+          std::string dl = json_extract_string(body, "browser_download_url", pos, &next);
+          if (dl.empty() || next <= pos) break;
+          pos = next;
+          std::string low = to_lower_ascii(dl);
+          if (low.size() >= 4 && low.compare(low.size() - 4, 4, ".exe") == 0) {
+            if (low.find("setup") != std::string::npos) setup_url = dl;
+            else if (low.find("portable") != std::string::npos) portable_url = dl;
+            else if (any_exe_url.empty()) any_exe_url = dl;
+          }
+        }
+        if (!setup_url.empty()) {
+          res->download_url = setup_url;
+          res->is_setup_installer = true;
+        } else if (!portable_url.empty()) {
+          res->download_url = portable_url;
+          res->is_setup_installer = false;
+        } else if (!any_exe_url.empty()) {
+          res->download_url = any_exe_url;
+          res->is_setup_installer = true;
+        }
+        save_last_update_check_now();
+      } else {
+        res->error_msg = L"Không đọc được thông tin phiên bản từ GitHub.";
+      }
+    } else {
+      res->error_msg = err;
+    }
+    if (!target || !PostMessageW(target, WM_APP_UPDATE_CHECKED, 0, reinterpret_cast<LPARAM>(res))) {
+      delete res;
+      g_update_busy = false;
+    }
+  }).detach();
+}
+
+void start_download_update_async(const std::string& latest_ver, const std::string& url, bool is_setup) {
+  if (g_update_busy.exchange(true)) return;
+  if (g_btn_check_update) {
+    SetWindowTextW(g_btn_check_update, L"Đang tải…");
+    EnableWindow(g_btn_check_update, FALSE);
+  }
+  HWND target = g_hwnd;
+  std::thread([latest_ver, url, is_setup, target]() {
+    auto* res = new UpdateDownloadResult();
+    res->is_setup_installer = is_setup;
+    wchar_t tmp_dir[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, tmp_dir);
+    std::wstring fname = (is_setup ? L"KeyPod-Setup-" : L"KeyPod-Portable-") + utf8_to_wide(latest_ver) + L".exe";
+    std::wstring dest = std::wstring(tmp_dir) + fname;
+    std::wstring err;
+    if (winhttp_fetch(utf8_to_wide(url), nullptr, &dest, err)) {
+      res->ok = true;
+      res->file_path = dest;
+    } else {
+      res->ok = false;
+      res->error_msg = err;
+    }
+    if (!target || !PostMessageW(target, WM_APP_UPDATE_DOWNLOADED, 0, reinterpret_cast<LPARAM>(res))) {
+      delete res;
+      g_update_busy = false;
+    }
+  }).detach();
 }
 
 std::wstring foreground_app_name(HWND fg) {
@@ -618,6 +964,10 @@ void show_context_menu(HWND hwnd) {
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (is_autostart_enabled() ? MF_CHECKED : 0), IDM_AUTOSTART, L"Khởi động cùng Windows");
   AppendMenuW(menu, MF_STRING, IDM_OPEN_CONFIG, L"Mở file cấu hình & bảng gõ tắt…");
+  std::wstring upd_label = g_available_update_ver.empty()
+      ? (L"Kiểm tra cập nhật… (v" + utf8_to_wide(KEYPOD_VERSION_STR) + L")")
+      : (L"Cập nhật KeyPod v" + g_available_update_ver + L"…");
+  AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATE, upd_label.c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, IDM_EXIT, L"Thoát KeyPod");
 
@@ -737,21 +1087,27 @@ void create_ui_controls(HWND hwnd, HINSTANCE hInst) {
   y += S(40);
 
   // Thanh nút bấm đáy cửa sổ
-  HWND btn_cfg = CreateWindowExW(0, L"BUTTON", L"Mở file cấu hình / Macro…",
+  HWND btn_cfg = CreateWindowExW(0, L"BUTTON", L"Cấu hình / Macro…",
                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                 pad, y, S(178), S(30),
+                                 pad, y, S(132), S(30),
                                  hwnd, ctrl_id(IDC_BTN_OPEN_CONFIG), hInst, nullptr);
   set_font(btn_cfg, g_font_normal);
 
+  g_btn_check_update = CreateWindowExW(0, L"BUTTON", L"Cập nhật…",
+                                       WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                                       pad + S(138), y, S(96), S(30),
+                                       hwnd, ctrl_id(IDC_BTN_CHECK_UPDATE), hInst, nullptr);
+  set_font(g_btn_check_update, g_font_normal);
+
   HWND btn_exit = CreateWindowExW(0, L"BUTTON", L"Thoát",
                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                  pad + inner_w - S(82), y, S(82), S(30),
+                                  pad + inner_w - S(72), y, S(72), S(30),
                                   hwnd, ctrl_id(IDC_BTN_EXIT), hInst, nullptr);
   set_font(btn_exit, g_font_normal);
 
   HWND btn_hide = CreateWindowExW(0, L"BUTTON", L"Ẩn xuống khay",
                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                  pad + inner_w - S(82) - S(8) - S(124), y, S(124), S(30),
+                                  pad + inner_w - S(72) - S(6) - S(116), y, S(116), S(30),
                                   hwnd, ctrl_id(IDC_BTN_HIDE_TRAY), hInst, nullptr);
   set_font(btn_hide, g_font_normal);
 
@@ -823,8 +1179,88 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (add_tray_icon(false) || g_tray_retries >= 15) {
           KillTimer(hwnd, IDT_TRAY_RETRY);
         }
+      } else if (wParam == IDT_UPDATE_CHECK) {
+        KillTimer(hwnd, IDT_UPDATE_CHECK);
+        if (should_auto_check_update_today()) {
+          start_check_update_async(false);
+        }
       }
       return 0;
+
+    case WM_APP_UPDATE_CHECKED: {
+      auto* res = reinterpret_cast<UpdateCheckResult*>(lParam);
+      g_update_busy = false;
+      if (g_btn_check_update) {
+        SetWindowTextW(g_btn_check_update, L"Cập nhật…");
+        EnableWindow(g_btn_check_update, TRUE);
+      }
+      if (res) {
+        if (!res->ok) {
+          if (res->interactive) {
+            std::wstring msg = res->error_msg + L"\n\nBạn có muốn mở trang tải KeyPod trên trình duyệt không?";
+            if (MessageBoxW(hwnd, msg.c_str(), L"Không kiểm tra được cập nhật", MB_YESNO | MB_ICONWARNING) == IDYES) {
+              ShellExecuteW(hwnd, L"open", KEYPOD_DOWNLOAD_URL, nullptr, nullptr, SW_SHOWNORMAL);
+            }
+          }
+        } else if (!res->update_available) {
+          if (res->interactive) {
+            std::wstring msg = L"KeyPod đã là phiên bản mới nhất (v" + utf8_to_wide(KEYPOD_VERSION_STR) + L").";
+            MessageBoxW(hwnd, msg.c_str(), L"Kiểm tra cập nhật KeyPod", MB_OK | MB_ICONINFORMATION);
+          }
+        } else {
+          g_available_update_ver = utf8_to_wide(res->latest_version);
+          if (g_btn_check_update) {
+            std::wstring lbl = L"Cập nhật v" + g_available_update_ver;
+            SetWindowTextW(g_btn_check_update, lbl.c_str());
+          }
+          std::wstring msg = L"Đã có bản KeyPod v" + g_available_update_ver +
+                             L" (bản hiện tại: v" + utf8_to_wide(KEYPOD_VERSION_STR) +
+                             L").\n\nBạn có muốn tải và tự động cập nhật ngay bây giờ không?";
+          if (MessageBoxW(hwnd, msg.c_str(), L"Có bản cập nhật KeyPod mới", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+            if (!res->download_url.empty()) {
+              start_download_update_async(res->latest_version, res->download_url, res->is_setup_installer);
+            } else {
+              std::wstring u = utf8_to_wide(res->release_url);
+              ShellExecuteW(hwnd, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+          }
+        }
+        delete res;
+      }
+      return 0;
+    }
+
+    case WM_APP_UPDATE_DOWNLOADED: {
+      auto* res = reinterpret_cast<UpdateDownloadResult*>(lParam);
+      g_update_busy = false;
+      if (g_btn_check_update) {
+        SetWindowTextW(g_btn_check_update, L"Cập nhật…");
+        EnableWindow(g_btn_check_update, TRUE);
+      }
+      if (res) {
+        if (res->ok && !res->file_path.empty()) {
+          const wchar_t* params = res->is_setup_installer
+              ? L"/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS"
+              : nullptr;
+          HINSTANCE h = ShellExecuteW(nullptr, L"open", res->file_path.c_str(), params, nullptr, SW_SHOWNORMAL);
+          if (reinterpret_cast<INT_PTR>(h) > 32) {
+            delete res;
+            DestroyWindow(hwnd);
+            return 0;
+          }
+          MessageBoxW(hwnd, L"Đã tải bản cài đặt nhưng không tự khởi chạy được. Hãy mở trang tải để cài thủ công.",
+                      L"Cập nhật KeyPod", MB_OK | MB_ICONWARNING);
+        } else {
+          std::wstring msg = L"Tải bản cập nhật thất bại: " + res->error_msg +
+                             L"\n\nBạn có muốn mở trang tải KeyPod không?";
+          if (MessageBoxW(hwnd, msg.c_str(), L"Tải cập nhật thất bại", MB_YESNO | MB_ICONWARNING) == IDYES) {
+            ShellExecuteW(hwnd, L"open", KEYPOD_DOWNLOAD_URL, nullptr, nullptr, SW_SHOWNORMAL);
+          }
+        }
+        delete res;
+      }
+      return 0;
+    }
 
     case WM_APP_SYNC_UI:
       update_tray();
@@ -887,6 +1323,10 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         ShellExecuteW(hwnd, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return 0;
       }
+      if (id == IDC_BTN_CHECK_UPDATE && code == BN_CLICKED) {
+        start_check_update_async(true);
+        return 0;
+      }
       if ((id == IDC_CMB_METHOD || id == IDC_CMB_CHARSET) && code == CBN_SELCHANGE) {
         apply_ui_changes();
         return 0;
@@ -928,6 +1368,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
           ShellExecuteW(hwnd, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
           return 0;
         }
+        case IDM_CHECK_UPDATE:
+          start_check_update_async(true);
+          return 0;
         case IDM_EXIT:
           DestroyWindow(hwnd);
           return 0;
@@ -943,6 +1386,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
     case WM_DESTROY:
       KillTimer(hwnd, IDT_TRAY_RETRY);
+      KillTimer(hwnd, IDT_UPDATE_CHECK);
       if (g_tray_added) {
         Shell_NotifyIconW(NIM_DELETE, &g_nid);
         g_tray_added = false;
@@ -1009,7 +1453,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR lpCmdLine, int) {
   RegisterClassExW(&wc);
 
   DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-  g_hwnd = CreateWindowExW(0, MAIN_WND_CLASS, L"KeyPod — Bộ gõ tiếng Việt (MIT)", style,
+  std::wstring win_title = L"KeyPod v" + utf8_to_wide(KEYPOD_VERSION_STR) + L" — Bộ gõ tiếng Việt (MIT)";
+  g_hwnd = CreateWindowExW(0, MAIN_WND_CLASS, win_title.c_str(), style,
                            CW_USEDEFAULT, CW_USEDEFAULT, 480, 480,
                            nullptr, nullptr, hInst, nullptr);
 
@@ -1033,6 +1478,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR lpCmdLine, int) {
   if (!start_bg || !g_tray_added) {
     show_main_window();
   }
+  SetTimer(g_hwnd, IDT_UPDATE_CHECK, 12000, nullptr);
 
   MSG msg{};
   while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

@@ -29,6 +29,7 @@ $(TEST_BIN): tests/test_engine.cpp $(CORE_SRCS) | $(BUILD_DIR)
 test: $(CORE_LIB) $(TEST_BIN)
 	./$(TEST_BIN)
 	python3 -c "import sys; from pathlib import Path; sys.path.insert(0, 'platform/linux'); from keypod_core_ffi import CoreEngine; e = CoreEngine(Path('/tmp/keypod_ffi_test_none.ini')); [e.process_char(c) for c in 'Vieetj']; w = e.current_word(); assert w == 'Việt', f'got {w}'; print('  [OK] Python FFI -> libkeypod_core.so:', w)"
+	python3 -c "import sys; sys.path.insert(0, 'platform/linux'); import keypod_updater as u; assert u.compare_versions('1.0.4', '1.0.3') == 1; assert u.compare_versions('v1.0.3', '1.0.3') == 0; assert u.compare_versions('1.0.2', '1.0.3') == -1; a = u.select_linux_deb_asset([{'name':'KeyPod-Setup-1.0.4.exe','browser_download_url':'https://x/a.exe','size':1},{'name':'keypod_1.0.4_amd64.deb','browser_download_url':'https://x/a.deb','size':2}], arch='amd64'); assert a and a['name'] == 'keypod_1.0.4_amd64.deb'; print('  [OK] KeyPod Linux updater SemVer & asset selection')"
 
 install-linux: $(CORE_LIB)
 	bash scripts/install-linux.sh
