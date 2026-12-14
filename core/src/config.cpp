@@ -43,7 +43,6 @@ Config load_config(const std::string& path_arg) {
   const std::string path = path_arg.empty() ? default_config_path() : path_arg;
   std::ifstream f(path);
   if (!f.is_open()) {
-    cfg.macros["vn"] = "Việt Nam";
     return cfg;
   }
   std::string section;

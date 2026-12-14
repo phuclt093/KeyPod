@@ -21,6 +21,16 @@ inline bool is_digit_ascii(char c) {
   return c >= '0' && c <= '9';
 }
 
+inline bool is_url_or_ident_prefix(char c) {
+  // Ký tự phân tách ĐỨNG TRƯỚC từ thuộc tên miền, URL, email, đường dẫn hoặc định danh (vd: .vn, /vn, user@vn, a_vn)
+  return c == '.' || c == '/' || c == '\\' || c == '@' || c == '-' || c == '_' || c == ':';
+}
+
+inline bool is_url_or_ident_suffix(char c) {
+  // Ký tự phân tách ĐỨNG SAU từ chỉ xuất hiện trong URL/đường dẫn/email/code (không chặn '.' kết thúc câu như "tphcm.")
+  return c == '/' || c == '\\' || c == '@' || c == '-' || c == '_' || c == ':';
+}
+
 inline bool is_word_break_char(char c) {
   // Các ký tự kết thúc từ (không phải chữ cái/số khi VNI dùng số 0-9)
   return c == ' ' || c == '\t' || c == '\n' || c == '\r' ||
@@ -150,6 +160,7 @@ void Engine::reset() {
   modified_ = false;
   raw_locked_ = false;
   last_rendered_.clear();
+  prev_delimiter_ = 0;
 }
 
 std::string Engine::render_unicode() const {
@@ -604,11 +615,14 @@ KeyResult Engine::commit_and_reset(char delimiter) {
   KeyResult res;
   if (letters_.empty() && raw_keys_.empty()) {
     reset();
+    prev_delimiter_ = delimiter;
     return res;
   }
 
-  // 1. Kiểm tra bảng gõ tắt (macro)
-  if (cfg_.macro_enabled && !cfg_.macros.empty() && !raw_keys_.empty()) {
+  // 1. Kiểm tra bảng gõ tắt (macro) — không bung trong ngữ cảnh URL, tên miền, đường dẫn, email, định danh code
+  bool blocked_macro_context =
+      is_url_or_ident_prefix(prev_delimiter_) || is_url_or_ident_suffix(delimiter);
+  if (cfg_.macro_enabled && !blocked_macro_context && !cfg_.macros.empty() && !raw_keys_.empty()) {
     std::string lower_raw;
     lower_raw.reserve(raw_keys_.size());
     bool all_upper = true;
@@ -634,6 +648,7 @@ KeyResult Engine::commit_and_reset(char delimiter) {
       res.text = expanded;
       if (delimiter != 0) res.text.push_back(delimiter);
       reset();
+      prev_delimiter_ = delimiter;
       return res;
     }
   }
@@ -657,11 +672,13 @@ KeyResult Engine::commit_and_reset(char delimiter) {
       for (size_t i = common; i < next_u32.size(); ++i) tables::append_utf8(res.text, next_u32[i]);
       if (delimiter != 0) res.text.push_back(delimiter);
       reset();
+      prev_delimiter_ = delimiter;
       return res;
     }
   }
 
   reset();
+  prev_delimiter_ = delimiter;
   return res;
 }
 

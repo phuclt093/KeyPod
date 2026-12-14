@@ -1,25 +1,25 @@
 {
-  "version": "1.0.5",
-  "tag_name": "v1.0.5",
-  "html_url": "https://github.com/phuclt093/KeyPod/releases/tag/v1.0.5",
-  "notes": "Thêm biểu tượng .ico cho Windows, sửa tự khởi động lại sau khi tự cập nhật silent trên Windows, bổ sung fallback update.json và hỗ trợ tải trực tiếp bản macOS (.dmg).",
-  "published_at": "2026-12-14T01:30:00Z",
+  "version": "1.0.6",
+  "tag_name": "v1.0.6",
+  "html_url": "https://github.com/phuclt093/KeyPod/releases/tag/v1.0.6",
+  "notes": "Chặn bung gõ tắt (macro) trong tên miền/URL/email (.vn, /vn, user@vn), bỏ macro vn mặc định và sửa lỗi mất chữ khi bung macro dài trên Linux X11.",
+  "published_at": "2026-12-14T04:15:00Z",
   "assets": [
     {
-      "name": "KeyPod-Setup-1.0.5.exe",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.5/KeyPod-Setup-1.0.5.exe"
+      "name": "KeyPod-Setup-1.0.6.exe",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.6/KeyPod-Setup-1.0.6.exe"
     },
     {
-      "name": "KeyPod-Portable-1.0.5.exe",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.5/KeyPod-Portable-1.0.5.exe"
+      "name": "KeyPod-Portable-1.0.6.exe",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.6/KeyPod-Portable-1.0.6.exe"
     },
     {
-      "name": "keypod_1.0.5_amd64.deb",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.5/keypod_1.0.5_amd64.deb"
+      "name": "keypod_1.0.6_amd64.deb",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.6/keypod_1.0.6_amd64.deb"
     },
     {
-      "name": "KeyPod-1.0.5-macOS.dmg",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.5/KeyPod-1.0.5-macOS.dmg"
+      "name": "KeyPod-1.0.6-macOS.dmg",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.6/KeyPod-1.0.6-macOS.dmg"
     }
   ]
 }

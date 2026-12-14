@@ -95,6 +95,7 @@ class Engine {
   bool modified_ = false;
   bool raw_locked_ = false;  // người dùng vừa hoàn tác bằng gõ lặp → ngừng biến đổi từ này
   std::string last_rendered_; // chuỗi đã xuất ra màn hình lần gần nhất
+  char prev_delimiter_ = 0;  // ký tự phân tách ngay trước từ hiện tại (để chặn macro trong URL/đường dẫn)
 
   bool try_apply_telex(char ch);
   bool try_apply_vni(char ch);

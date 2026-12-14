@@ -126,46 +126,12 @@ KeyCode next_spare_keycode() {
   return kc;
 }
 
-// Gửi đồng loạt Backspace + chuỗi UTF-8 bằng vòng tròn spare keycodes để tránh race MappingNotify trên GTK3/Electron
+// Gửi đồng loạt Backspace + chuỗi UTF-8 theo từng lô (chunk <= số spare keycodes)
+// để tránh ghi đè slot khi chuỗi dài hơn số spare keycode (vd. macro nhiều chữ trên máy có ít slot trống).
 void send_replacement(int backspaces, const std::string& utf8_text) {
   auto cps = keypod::tables::utf8_to_u32(utf8_text);
 
-  // Bước 1: Chuẩn bị danh sách keycode cần gõ, gán sẵn mapping cho từng ký tự vào slot RIÊNG BIỆT
-  std::vector<KeyCode> to_tap;
-  to_tap.reserve(cps.size());
-  bool changed_map = false;
-
-  for (char32_t cp : cps) {
-    if (cp == U'\n') {
-      KeyCode ret = XKeysymToKeycode(g_send_dpy, XK_Return);
-      if (ret) to_tap.push_back(ret);
-      continue;
-    }
-    if (cp == U'\t') {
-      KeyCode tab = XKeysymToKeycode(g_send_dpy, XK_Tab);
-      if (tab) to_tap.push_back(tab);
-      continue;
-    }
-    KeySym ks = (cp >= 0x20 && cp <= 0x7E)
-                    ? static_cast<KeySym>(cp)
-                    : (0x01000000U | static_cast<KeySym>(cp));
-    KeyCode slot = next_spare_keycode();
-    // Gán cùng keysym cho cả 4 mức Shift/AltGr để luôn ra đúng chữ hoa/thường kể cả khi user đang giữ Shift
-    KeySym syms[4] = {ks, ks, ks, ks};
-    XChangeKeyboardMapping(g_send_dpy, slot, 4, syms, 1);
-    changed_map = true;
-    to_tap.push_back(slot);
-  }
-
-  if (changed_map) {
-    XSync(g_send_dpy, False);
-    // Chờ ngắn để GTK3 / Chromium / Electron kịp nhận MappingNotify trước khi nhận KeyPress
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  } else {
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-  }
-
-  // Nếu user đang giữ Shift vật lý (gõ chữ HOA), tạm nhả ảo Shift khi gửi BackSpace
+  // Bước 1: Gửi Backspace trước (tạm nhả ảo Shift nếu người dùng đang giữ Shift vật lý)
   bool had_shift_l = g_shift_l;
   bool had_shift_r = g_shift_r;
   if (backspaces > 0) {
@@ -177,11 +143,66 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
     if (had_shift_l && g_shift_l_kc) inject_key_event(g_shift_l_kc, true);
     if (had_shift_r && g_shift_r_kc) inject_key_event(g_shift_r_kc, true);
     XSync(g_send_dpy, False);
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
   }
 
-  for (KeyCode kc : to_tap) {
-    inject_tap(kc);
+  if (cps.empty()) {
+    XFlush(g_send_dpy);
+    return;
+  }
+
+  // Bước 2: Chia chuỗi cần gõ thành từng lô nhỏ không vượt quá số spare keycode đang có
+  const size_t pool_cap = std::max<size_t>(1, g_spare_pool.size());
+  size_t pos = 0;
+  while (pos < cps.size()) {
+    std::vector<KeyCode> to_tap;
+    size_t used_slots = 0;
+    bool changed_map = false;
+
+    while (pos < cps.size()) {
+      char32_t cp = cps[pos];
+      if (cp == U'\n') {
+        KeyCode ret = XKeysymToKeycode(g_send_dpy, XK_Return);
+        if (ret) to_tap.push_back(ret);
+        ++pos;
+        continue;
+      }
+      if (cp == U'\t') {
+        KeyCode tab = XKeysymToKeycode(g_send_dpy, XK_Tab);
+        if (tab) to_tap.push_back(tab);
+        ++pos;
+        continue;
+      }
+      if (used_slots >= pool_cap) {
+        break;
+      }
+      KeySym ks = (cp >= 0x20 && cp <= 0x7E)
+                      ? static_cast<KeySym>(cp)
+                      : (0x01000000U | static_cast<KeySym>(cp));
+      KeyCode slot = next_spare_keycode();
+      // Gán cùng keysym cho cả 4 mức Shift/AltGr để luôn ra đúng chữ hoa/thường kể cả khi user đang giữ Shift
+      KeySym syms[4] = {ks, ks, ks, ks};
+      XChangeKeyboardMapping(g_send_dpy, slot, 4, syms, 1);
+      changed_map = true;
+      ++used_slots;
+      to_tap.push_back(slot);
+      ++pos;
+    }
+
+    if (changed_map) {
+      XSync(g_send_dpy, False);
+      // Chờ ngắn để GTK3 / Chromium / Electron kịp nhận MappingNotify trước khi nhận KeyPress
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    for (KeyCode kc : to_tap) {
+      inject_tap(kc);
+    }
+    XSync(g_send_dpy, False);
+    if (pos < cps.size()) {
+      // Đảm bảo ứng dụng tiêu thụ xong lô hiện tại trước khi remap lại các spare keycode cho lô tiếp
+      std::this_thread::sleep_for(std::chrono::milliseconds(12));
+    }
   }
   XFlush(g_send_dpy);
 }

@@ -174,7 +174,7 @@ def read_macros_from_ini(path: Optional[Path] = None) -> Dict[str, str]:
     p = path or default_config_path()
     macros: Dict[str, str] = {}
     if not p.is_file():
-        return {"vn": "Việt Nam"}
+        return {}
     in_macros = False
     for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
         t = line.strip()

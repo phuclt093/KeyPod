@@ -158,6 +158,10 @@ int main() {
     expect_eq("Macro: vn -> Việt Nam", simulate_typing(eng, "vn "), "Việt Nam ");
     expect_eq("Macro: VN -> VIỆT NAM", simulate_typing(eng, "VN "), "VIỆT NAM ");
     expect_eq("Macro: tphcm -> TP. Hồ Chí Minh", simulate_typing(eng, "tphcm."), "TP. Hồ Chí Minh.");
+    expect_eq("Macro chặn tên miền .vn + Space", simulate_typing(eng, "tttn.tdtu.edu.vn "), "tttn.tdtu.edu.vn ");
+    expect_eq("Macro chặn tên miền .vn + /", simulate_typing(eng, "tttn.tdtu.edu.vn/"), "tttn.tdtu.edu.vn/");
+    expect_eq("Macro chặn đường dẫn vn/", simulate_typing(eng, "vn/home "), "vn/home ");
+    expect_eq("Macro chặn email user@vn ", simulate_typing(eng, "user@vn "), "user@vn ");
   }
 
   // 8. Chuyển mã 2 chiều Unicode <-> TCVN3 <-> VNI-Windows
