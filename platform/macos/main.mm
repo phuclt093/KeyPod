@@ -269,7 +269,7 @@ static CGEventRef eventTapCallback(CGEventTapProxy, CGEventType type, CGEventRef
 }
 static NSString* currentAppVersion() {
   NSString* v = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-  return (v && [v length] > 0) ? v : @"1.0.8";
+  return (v && [v length] > 0) ? v : @"1.0.9";
 }
 
 static NSComparisonResult compareVersions(NSString* a, NSString* b) {

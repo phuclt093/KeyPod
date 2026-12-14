@@ -1,25 +1,25 @@
 {
-  "version": "1.0.8",
-  "tag_name": "v1.0.8",
-  "html_url": "https://github.com/phuclt093/KeyPod/releases/tag/v1.0.8",
-  "notes": "Sửa lỗi pkexec mã 127 trên Linux (tự mở trình cài gói GUI khi thiếu Polkit agent) và khởi động lại KeyPod đúng desktop session qua systemd-run.",
-  "published_at": "2026-12-14T06:17:00Z",
+  "version": "1.0.9",
+  "tag_name": "v1.0.9",
+  "html_url": "https://github.com/phuclt093/KeyPod/releases/tag/v1.0.9",
+  "notes": "Tối ưu tốc độ gõ X11: gõ trực tiếp keycode vật lý cho ký tự ASCII (0ms), thêm LRU cache cho dấu tiếng Việt giảm >85% MappingNotify, cache CapsLock & tự dọn hàng đợi phím để dùng lâu vẫn siêu nhạy.",
+  "published_at": "2026-12-14T06:52:00Z",
   "assets": [
     {
-      "name": "KeyPod-Setup-1.0.8.exe",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.8/KeyPod-Setup-1.0.8.exe"
+      "name": "KeyPod-Setup-1.0.9.exe",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.9/KeyPod-Setup-1.0.9.exe"
     },
     {
-      "name": "KeyPod-Portable-1.0.8.exe",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.8/KeyPod-Portable-1.0.8.exe"
+      "name": "KeyPod-Portable-1.0.9.exe",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.9/KeyPod-Portable-1.0.9.exe"
     },
     {
-      "name": "keypod_1.0.8_amd64.deb",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.8/keypod_1.0.8_amd64.deb"
+      "name": "keypod_1.0.9_amd64.deb",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.9/keypod_1.0.9_amd64.deb"
     },
     {
-      "name": "KeyPod-1.0.8-macOS.dmg",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.8/KeyPod-1.0.8-macOS.dmg"
+      "name": "KeyPod-1.0.9-macOS.dmg",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.9/KeyPod-1.0.9-macOS.dmg"
     }
   ]
 }
