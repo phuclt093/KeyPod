@@ -3,7 +3,7 @@
 ; Hỗ trợ cài KHÔNG CẦN quyền Admin, tự khởi động cùng Windows, gỡ cài đặt sạch sẽ.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.5"
 #endif
 
 [Setup]
@@ -28,7 +28,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 AppMutex=KeyPodSingleInstanceMutex
 CloseApplications=yes
+SetupIconFile=..\..\platform\windows\keypod.ico
 UninstallDisplayName=KeyPod — Bộ gõ tiếng Việt
+UninstallDisplayIcon={app}\KeyPod.exe
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -62,3 +64,4 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\KeyPod.exe"; Description: "{cm:LaunchNow}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\KeyPod.exe"; Parameters: "--background"; Flags: nowait postinstall skipifnotsilent runasoriginaluser

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 DEFAULT_REPO = os.environ.get("KEYPOD_UPDATE_REPO", "phuclt093/KeyPod")
+FALLBACK_MANIFEST_URL = os.environ.get("KEYPOD_UPDATE_MANIFEST_URL", "https://keypod.pages.dev/update.json")
 DOWNLOAD_PAGE = "https://keypod.pages.dev/download.html"
 CHECK_INTERVAL_SEC = 24 * 60 * 60
 
@@ -43,7 +44,7 @@ def get_current_version() -> str:
             return out.split("-", 1)[0].lstrip("vV")
     except Exception:
         pass
-    return "1.0.3"
+    return "1.0.5"
 
 
 def normalize_version(raw: str) -> Tuple[int, int, int, str]:
@@ -142,38 +143,57 @@ def should_background_check() -> bool:
     return (time.time() - last) >= CHECK_INTERVAL_SEC
 
 
+def _fetch_json(url: str, user_agent: str, accept: str, timeout: float) -> Dict:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": accept,
+            "User-Agent": user_agent,
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def fetch_latest_release(
     repo: str = DEFAULT_REPO,
     current_version: Optional[str] = None,
     arch: Optional[str] = None,
     timeout: float = 10.0,
+    fallback_url: Optional[str] = FALLBACK_MANIFEST_URL,
 ) -> Dict:
     cur = current_version or get_current_version()
-    url = f"https://api.github.com/repos/{repo}/releases/latest"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": f"KeyPod/{cur}",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    ua = f"KeyPod/{cur}"
+    gh_url = f"https://api.github.com/repos/{repo}/releases/latest"
+    data = None
+    last_err: Optional[Exception] = None
+    try:
+        data = _fetch_json(gh_url, ua, "application/vnd.github+json", timeout)
+    except Exception as exc:
+        last_err = exc
+        if fallback_url:
+            try:
+                data = _fetch_json(fallback_url, ua, "application/json", timeout)
+            except Exception as fb_exc:
+                last_err = fb_exc
 
-    tag = str(data.get("tag_name") or "").strip()
+    if not isinstance(data, dict):
+        raise RuntimeError(f"Không kết nối được máy chủ cập nhật: {last_err}")
+
+    tag = str(data.get("tag_name") or data.get("version") or "").strip()
     latest = tag.lstrip("vV")
     if not latest:
         raise RuntimeError("Không đọc được phiên bản phát hành mới nhất.")
 
     asset = select_linux_deb_asset(data.get("assets") or [], arch=arch)
-    body = str(data.get("body") or "").strip()
+    body = str(data.get("body") or data.get("notes") or "").strip()
     if len(body) > 450:
         body = body[:450].rstrip() + "…"
 
     return {
         "current_version": cur,
         "latest_version": latest,
-        "tag_name": tag,
+        "tag_name": tag if tag.lower().startswith("v") else f"v{latest}",
         "update_available": compare_versions(latest, cur) > 0,
         "release_url": str(data.get("html_url") or DOWNLOAD_PAGE),
         "release_notes": body,

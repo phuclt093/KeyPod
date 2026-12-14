@@ -27,12 +27,12 @@
   </header>
 
   <main class="wrap narrow page-head">
-    <p class="kicker"><span class="kicker-dot"></span>Tải bản cài đặt · v1.0.4</p>
+    <p class="kicker"><span class="kicker-dot"></span>Tải bản cài đặt · v1.0.5</p>
     <h1>Chọn hệ điều hành bạn đang dùng</h1>
-    <p class="sub">Gọn nhẹ, chạy hoàn toàn offline trên máy và miễn phí theo giấy phép MIT. Windows dùng trình cài <strong>.exe</strong> (~2 MB), Linux (Ubuntu, Mint, Debian…) dùng gói <strong>.deb</strong> (~92 KB).</p>
+    <p class="sub">Gọn nhẹ, chạy hoàn toàn offline trên máy và miễn phí theo giấy phép MIT. Hỗ trợ Windows (<strong>.exe</strong>), Linux (<strong>.deb</strong>) và macOS Universal (<strong>.dmg</strong>).</p>
 
     <div class="os-pick">
-      <a class="os-card" id="dl-windows" href="https://github.com/phuclt093/KeyPod/releases/download/v1.0.4/KeyPod-Setup-1.0.4.exe">
+      <a class="os-card" id="dl-windows" href="https://github.com/phuclt093/KeyPod/releases/download/v1.0.5/KeyPod-Setup-1.0.5.exe">
         <span class="os-badge">Khuyên dùng cho máy bạn</span>
         <div class="os-logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="currentColor">
@@ -40,11 +40,11 @@
           </svg>
         </div>
         <h3>Windows</h3>
-        <p>Trình cài đặt <code>KeyPod-Setup-1.0.4.exe</code> cho Windows 10 / 11 (64-bit). Không cần quyền Admin.</p>
+        <p>Trình cài đặt <code>KeyPod-Setup-1.0.5.exe</code> cho Windows 10 / 11 (64-bit). Không cần quyền Admin.</p>
         <span class="btn">Tải bản Windows</span>
       </a>
 
-      <a class="os-card" id="dl-linux" href="https://github.com/phuclt093/KeyPod/releases/download/v1.0.4/keypod_1.0.4_amd64.deb">
+      <a class="os-card" id="dl-linux" href="https://github.com/phuclt093/KeyPod/releases/download/v1.0.5/keypod_1.0.5_amd64.deb">
         <span class="os-badge">Khuyên dùng cho máy bạn</span>
         <div class="os-logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -56,8 +56,20 @@
           </svg>
         </div>
         <h3>Linux (.deb)</h3>
-        <p>Gói <code>keypod_1.0.4_amd64.deb</code> cho Ubuntu, Linux Mint, Debian (64-bit). Hỗ trợ gõ trực tiếp X11 &amp; IBus.</p>
+        <p>Gói <code>keypod_1.0.5_amd64.deb</code> cho Ubuntu, Linux Mint, Debian (64-bit). Hỗ trợ gõ trực tiếp X11 &amp; IBus.</p>
         <span class="btn">Tải bản Linux</span>
+      </a>
+
+      <a class="os-card" id="dl-macos" href="https://github.com/phuclt093/KeyPod/releases/download/v1.0.5/KeyPod-1.0.5-macOS.dmg">
+        <span class="os-badge">Khuyên dùng cho máy bạn</span>
+        <div class="os-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M18.7 19.5c-.8 1.2-1.7 2.4-3 2.4-1.3 0-1.7-.8-3.2-.8-1.5 0-2 .8-3.2.8-1.3 0-2.3-1.3-3.1-2.5C4.5 16.9 3.3 12.6 5 9.6c.8-1.4 2.3-2.3 4-2.4 1.2 0 2.4.8 3.2.8.8 0 2.2-1 3.7-.9.6 0 2.4.3 3.5 1.9-.1.1-2.1 1.2-2.1 3.7 0 2.9 2.5 3.9 2.6 3.9-.1.2-.4 1.4-1.2 2.9ZM15.4 5.5c.7-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.1 1.8-1 2.9 1.1.1 2.2-.5 2.8-1.3Z" />
+          </svg>
+        </div>
+        <h3>macOS (.dmg)</h3>
+        <p>Gói <code>KeyPod-1.0.5-macOS.dmg</code> Universal (Apple Silicon &amp; Intel). Kéo vào thư mục Applications.</p>
+        <span class="btn">Tải bản macOS</span>
       </a>
     </div>
 
@@ -66,10 +78,11 @@
     <section class="section" style="margin-top: 36px;">
       <div class="guide-card">
         <h2>Cài nhanh sau khi tải</h2>
-        <p><strong>Windows:</strong> mở trực tiếp file <code>KeyPod-Setup-1.0.4.exe</code> → bấm <strong>Next</strong> → <strong>Install</strong>. KeyPod tự hiện chữ <strong>V</strong> ở khay hệ thống và có thể tự khởi động cùng Windows.</p>
+        <p><strong>Windows:</strong> mở trực tiếp file <code>KeyPod-Setup-1.0.5.exe</code> → bấm <strong>Next</strong> → <strong>Install</strong>. KeyPod tự hiện chữ <strong>V</strong> ở khay hệ thống và có thể tự khởi động cùng Windows.</p>
         <p><strong>Linux (.deb):</strong> nhấp đúp file để cài qua trình cài gói, hoặc chạy nhanh hai lệnh trong Terminal:</p>
-        <pre>sudo apt install ./keypod_1.0.4_amd64.deb
+        <pre>sudo apt install ./keypod_1.0.5_amd64.deb
 keypod</pre>
+        <p><strong>macOS (.dmg):</strong> mở file <code>KeyPod-1.0.5-macOS.dmg</code> → kéo <strong>KeyPod.app</strong> vào <strong>Applications</strong>, sau đó cấp quyền Accessibility trong System Settings.</p>
       </div>
     </section>
   </main>
@@ -100,6 +113,9 @@ keypod</pre>
       if (/Windows/i.test(ua)) {
         hint.textContent = 'Phát hiện bạn đang dùng Windows — hãy chọn bản cài .exe được đánh dấu ở trên.';
         document.getElementById('dl-windows').classList.add('os-preferred');
+      } else if (/Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua)) {
+        hint.textContent = 'Phát hiện bạn đang dùng macOS — hãy chọn gói .dmg được đánh dấu ở trên.';
+        document.getElementById('dl-macos').classList.add('os-preferred');
       } else if (/Linux/i.test(ua) && !/Android/i.test(ua)) {
         hint.textContent = 'Phát hiện bạn đang dùng Linux — hãy chọn gói .deb được đánh dấu ở trên.';
         document.getElementById('dl-linux').classList.add('os-preferred');

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" KEYPOD_FILE_VERSION LIMIT_COUNT 1)
 string(STRIP "${KEYPOD_FILE_VERSION}" KEYPOD_FILE_VERSION)
 if(NOT KEYPOD_FILE_VERSION)
-  set(KEYPOD_FILE_VERSION "1.0.4")
+  set(KEYPOD_FILE_VERSION "1.0.5")
 endif()
 set(KEYPOD_APP_VERSION "${KEYPOD_FILE_VERSION}" CACHE STRING "KeyPod application version")
 project(KeyPod VERSION ${KEYPOD_FILE_VERSION} LANGUAGES CXX)
@@ -36,6 +36,7 @@ add_test(NAME KeyPodEngineTests COMMAND test_engine)
 if(WIN32)
   add_executable(KeyPod WIN32
     platform/windows/main.cpp
+    platform/windows/keypod.rc
   )
   target_compile_definitions(KeyPod PRIVATE KEYPOD_VERSION_STR="${KEYPOD_APP_VERSION}")
   target_link_libraries(KeyPod PRIVATE keypod_core_static user32 gdi32 shell32 advapi32 comctl32 winhttp)

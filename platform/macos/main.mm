@@ -269,7 +269,7 @@ static CGEventRef eventTapCallback(CGEventTapProxy, CGEventType type, CGEventRef
 }
 static NSString* currentAppVersion() {
   NSString* v = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-  return (v && [v length] > 0) ? v : @"1.0.3";
+  return (v && [v length] > 0) ? v : @"1.0.5";
 }
 
 static NSComparisonResult compareVersions(NSString* a, NSString* b) {
@@ -280,6 +280,74 @@ static NSComparisonResult compareVersions(NSString* a, NSString* b) {
   return [ca compare:cb options:NSNumericSearch];
 }
 
+- (void)handleUpdatePayload:(NSData*)data interactive:(BOOL)interactive {
+  NSDictionary* json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  NSString* tag = [json isKindOfClass:[NSDictionary class]] ? (json[@"tag_name"] ?: json[@"version"]) : nil;
+  if (![tag isKindOfClass:[NSString class]] || [tag length] == 0) return;
+
+  NSString* cur = currentAppVersion();
+  NSString* latest = ([tag hasPrefix:@"v"] || [tag hasPrefix:@"V"]) ? [tag substringFromIndex:1] : tag;
+  BOOL hasUpdate = (compareVersions(latest, cur) == NSOrderedDescending);
+  NSString* releaseUrl = [json[@"html_url"] isKindOfClass:[NSString class]] ? json[@"html_url"] : @"https://keypod.pages.dev/download.html";
+
+  NSString* dmgUrl = nil;
+  NSString* dmgName = nil;
+  NSArray* assets = [json[@"assets"] isKindOfClass:[NSArray class]] ? json[@"assets"] : @[];
+  for (NSDictionary* a in assets) {
+    NSString* name = a[@"name"];
+    NSString* dl = a[@"browser_download_url"];
+    if ([name isKindOfClass:[NSString class]] && [dl isKindOfClass:[NSString class]] &&
+        [[name lowercaseString] hasSuffix:@".dmg"]) {
+      dmgName = name;
+      dmgUrl = dl;
+      break;
+    }
+  }
+
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!hasUpdate) {
+      if (interactive) {
+        NSAlert* alert = [[NSAlert alloc] init];
+        alert.messageText = [NSString stringWithFormat:@"KeyPod đã là phiên bản mới nhất (v%@)", cur];
+        alert.informativeText = @"Chưa có bản phát hành nào mới hơn.";
+        [alert addButtonWithTitle:@"Đóng"];
+        [alert runModal];
+      }
+      return;
+    }
+
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat:@"Đã có bản KeyPod v%@!", latest];
+    alert.informativeText = [NSString stringWithFormat:@"Phiên bản hiện tại: v%@\nBấm \"Tải & Mở bộ cài\" để tải gói .dmg và kéo vào Applications.", cur];
+    [alert addButtonWithTitle:@"Tải & Mở bộ cài"];
+    [alert addButtonWithTitle:@"Để sau"];
+    if ([alert runModal] != NSAlertFirstButtonReturn) return;
+
+    if (!dmgUrl) {
+      [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:releaseUrl]];
+      return;
+    }
+    NSURL* dlUrl = [NSURL URLWithString:dmgUrl];
+    [[[NSURLSession sharedSession] downloadTaskWithURL:dlUrl completionHandler:^(NSURL* loc, NSURLResponse* r2, NSError* e2) {
+      if (e2 || !loc) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:releaseUrl]];
+        });
+        return;
+      }
+      NSString* dlDir = [NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"];
+      NSString* dest = [dlDir stringByAppendingPathComponent:(dmgName ?: @"KeyPod-update.dmg")];
+      NSFileManager* fm = [NSFileManager defaultManager];
+      [fm removeItemAtPath:dest error:nil];
+      if ([fm moveItemAtURL:loc toURL:[NSURL fileURLWithPath:dest] error:nil]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:dest]];
+        });
+      }
+    }] resume];
+  });
+}
+
 - (void)checkForUpdatesInteractive:(BOOL)interactive {
   NSURL* url = [NSURL URLWithString:@"https://api.github.com/repos/phuclt093/KeyPod/releases/latest"];
   NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
@@ -288,12 +356,28 @@ static NSComparisonResult compareVersions(NSString* a, NSString* b) {
   req.timeoutInterval = 12.0;
 
   [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData* data, NSURLResponse* resp, NSError* err) {
-    if (err || !data) {
+    NSInteger code = [resp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse*)resp).statusCode : 0;
+    if (!err && data && code >= 200 && code < 300) {
+      [self handleUpdatePayload:data interactive:interactive];
+      return;
+    }
+    // Dự phòng sang https://keypod.pages.dev/update.json khi GitHub API bị rate-limit hoặc lỗi
+    NSURL* fbUrl = [NSURL URLWithString:@"https://keypod.pages.dev/update.json"];
+    NSMutableURLRequest* fbReq = [NSMutableURLRequest requestWithURL:fbUrl];
+    [fbReq setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    [fbReq setValue:[NSString stringWithFormat:@"KeyPod/%@", currentAppVersion()] forHTTPHeaderField:@"User-Agent"];
+    fbReq.timeoutInterval = 12.0;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:fbReq completionHandler:^(NSData* fbData, NSURLResponse* fbResp, NSError* fbErr) {
+      NSInteger fbCode = [fbResp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse*)fbResp).statusCode : 0;
+      if (!fbErr && fbData && fbCode >= 200 && fbCode < 300) {
+        [self handleUpdatePayload:fbData interactive:interactive];
+        return;
+      }
       if (interactive) {
         dispatch_async(dispatch_get_main_queue(), ^{
           NSAlert* alert = [[NSAlert alloc] init];
           alert.messageText = @"Không kiểm tra được cập nhật KeyPod";
-          alert.informativeText = @"Không kết nối được tới máy chủ GitHub. Bạn có thể mở trang tải để kiểm tra thủ công.";
+          alert.informativeText = @"Không kết nối được tới máy chủ cập nhật. Bạn có thể mở trang tải để kiểm tra thủ công.";
           [alert addButtonWithTitle:@"Mở trang tải về"];
           [alert addButtonWithTitle:@"Đóng"];
           if ([alert runModal] == NSAlertFirstButtonReturn) {
@@ -301,74 +385,7 @@ static NSComparisonResult compareVersions(NSString* a, NSString* b) {
           }
         });
       }
-      return;
-    }
-
-    NSDictionary* json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    NSString* tag = [json isKindOfClass:[NSDictionary class]] ? json[@"tag_name"] : nil;
-    if (![tag isKindOfClass:[NSString class]] || [tag length] == 0) return;
-
-    NSString* cur = currentAppVersion();
-    NSString* latest = ([tag hasPrefix:@"v"] || [tag hasPrefix:@"V"]) ? [tag substringFromIndex:1] : tag;
-    BOOL hasUpdate = (compareVersions(latest, cur) == NSOrderedDescending);
-    NSString* releaseUrl = [json[@"html_url"] isKindOfClass:[NSString class]] ? json[@"html_url"] : @"https://keypod.pages.dev/download.html";
-
-    NSString* dmgUrl = nil;
-    NSString* dmgName = nil;
-    NSArray* assets = [json[@"assets"] isKindOfClass:[NSArray class]] ? json[@"assets"] : @[];
-    for (NSDictionary* a in assets) {
-      NSString* name = a[@"name"];
-      NSString* dl = a[@"browser_download_url"];
-      if ([name isKindOfClass:[NSString class]] && [dl isKindOfClass:[NSString class]] &&
-          [[name lowercaseString] hasSuffix:@".dmg"]) {
-        dmgName = name;
-        dmgUrl = dl;
-        break;
-      }
-    }
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-      if (!hasUpdate) {
-        if (interactive) {
-          NSAlert* alert = [[NSAlert alloc] init];
-          alert.messageText = [NSString stringWithFormat:@"KeyPod đã là phiên bản mới nhất (v%@)", cur];
-          alert.informativeText = @"Chưa có bản phát hành nào mới hơn.";
-          [alert addButtonWithTitle:@"Đóng"];
-          [alert runModal];
-        }
-        return;
-      }
-
-      NSAlert* alert = [[NSAlert alloc] init];
-      alert.messageText = [NSString stringWithFormat:@"Đã có bản KeyPod v%@!", latest];
-      alert.informativeText = [NSString stringWithFormat:@"Phiên bản hiện tại: v%@\nBấm \"Tải & Mở bộ cài\" để tải gói .dmg và kéo vào Applications.", cur];
-      [alert addButtonWithTitle:@"Tải & Mở bộ cài"];
-      [alert addButtonWithTitle:@"Để sau"];
-      if ([alert runModal] != NSAlertFirstButtonReturn) return;
-
-      if (!dmgUrl) {
-        [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:releaseUrl]];
-        return;
-      }
-      NSURL* dlUrl = [NSURL URLWithString:dmgUrl];
-      [[[NSURLSession sharedSession] downloadTaskWithURL:dlUrl completionHandler:^(NSURL* loc, NSURLResponse* r2, NSError* e2) {
-        if (e2 || !loc) {
-          dispatch_async(dispatch_get_main_queue(), ^{
-            [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:releaseUrl]];
-          });
-          return;
-        }
-        NSString* dlDir = [NSHomeDirectory() stringByAppendingPathComponent:@"Downloads"];
-        NSString* dest = [dlDir stringByAppendingPathComponent:(dmgName ?: @"KeyPod-update.dmg")];
-        NSFileManager* fm = [NSFileManager defaultManager];
-        [fm removeItemAtPath:dest error:nil];
-        if ([fm moveItemAtURL:loc toURL:[NSURL fileURLWithPath:dest] error:nil]) {
-          dispatch_async(dispatch_get_main_queue(), ^{
-            [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:dest]];
-          });
-        }
-      }] resume];
-    });
+    }] resume];
   }] resume];
 }
 

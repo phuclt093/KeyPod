@@ -31,7 +31,7 @@
 #include "keypod_core.hpp"
 
 #ifndef KEYPOD_VERSION_STR
-#define KEYPOD_VERSION_STR "1.0.3"
+#define KEYPOD_VERSION_STR "1.0.5"
 #endif
 
 namespace {
@@ -46,6 +46,7 @@ constexpr UINT_PTR IDT_UPDATE_CHECK = 2;
 constexpr ULONG_PTR KEYPOD_EVENT_TAG = 0x4B504F44;  // "KPOD"
 constexpr wchar_t MAIN_WND_CLASS[] = L"KeyPodMainClass";
 constexpr wchar_t KEYPOD_DOWNLOAD_URL[] = L"https://keypod.pages.dev/download.html";
+constexpr wchar_t KEYPOD_FALLBACK_UPDATE_URL[] = L"https://keypod.pages.dev/update.json";
 
 enum MenuId : UINT {
   IDM_OPEN_UI = 1000,
@@ -547,8 +548,18 @@ void start_check_update_async(bool interactive) {
     res->interactive = interactive;
     std::string body;
     std::wstring err;
-    if (winhttp_fetch(L"https://api.github.com/repos/phuclt093/KeyPod/releases/latest", &body, nullptr, err)) {
+    bool fetched = winhttp_fetch(L"https://api.github.com/repos/phuclt093/KeyPod/releases/latest", &body, nullptr, err);
+    if (!fetched || json_extract_string(body, "tag_name").empty()) {
+      std::string fb_body;
+      std::wstring fb_err;
+      if (winhttp_fetch(KEYPOD_FALLBACK_UPDATE_URL, &fb_body, nullptr, fb_err) && !fb_body.empty()) {
+        body = std::move(fb_body);
+        fetched = true;
+      }
+    }
+    if (fetched) {
       std::string tag = json_extract_string(body, "tag_name");
+      if (tag.empty()) tag = json_extract_string(body, "version");
       std::string html_url = json_extract_string(body, "html_url");
       if (!tag.empty()) {
         std::string ver = (tag[0] == 'v' || tag[0] == 'V') ? tag.substr(1) : tag;
