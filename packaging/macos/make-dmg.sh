@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo 1.0.7)"
+DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo 1.0.8)"
 VERSION="${KEYPOD_VERSION:-$DEFAULT_VER}"
 OUT_DIR="$ROOT_DIR/dist"
 STAGE="$ROOT_DIR/build-macos/dmg-stage"

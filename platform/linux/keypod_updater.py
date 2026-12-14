@@ -44,7 +44,7 @@ def get_current_version() -> str:
             return out.split("-", 1)[0].lstrip("vV")
     except Exception:
         pass
-    return "1.0.7"
+    return "1.0.8"
 
 
 def normalize_version(raw: str) -> Tuple[int, int, int, str]:
@@ -249,11 +249,12 @@ def install_deb(deb_path: Path) -> Tuple[bool, str]:
             )
             if proc.returncode == 0:
                 return True, "Cài đặt thành công! KeyPod mới đang khởi động lại."
-            # 126/127 là người dùng bấm hủy hộp thoại mật khẩu
-            if proc.returncode in (126, 127):
+            # Chỉ mã 126 mới là người dùng chủ động bấm Hủy hộp thoại mật khẩu Polkit;
+            # mã 127 (thiếu auth agent / ngoài desktop session) hoặc lỗi khác → fallback mở trình cài gói GUI
+            if proc.returncode == 126:
                 return False, "Bạn đã hủy xác thực cài đặt."
-        except Exception as exc:
-            return False, f"Lỗi khi chạy pkexec: {exc}"
+        except Exception:
+            pass
 
     if shutil.which("xdg-open"):
         subprocess.Popen(["xdg-open", str(deb_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

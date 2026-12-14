@@ -5,7 +5,7 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not $Version) {
   $VerFile = Join-Path $Root "VERSION"
-  if (Test-Path $VerFile) { $Version = (Get-Content $VerFile -TotalCount 1).Trim() } else { $Version = "1.0.7" }
+  if (Test-Path $VerFile) { $Version = (Get-Content $VerFile -TotalCount 1).Trim() } else { $Version = "1.0.8" }
 }
 $Build = Join-Path $Root "build-win"
 $Dist = Join-Path $Root "dist"

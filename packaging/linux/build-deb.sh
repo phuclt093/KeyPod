@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo 1.0.7)"
+DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo 1.0.8)"
 VERSION="${KEYPOD_VERSION:-$DEFAULT_VER}"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 PKG_NAME="keypod_${VERSION}_${ARCH}"
@@ -163,7 +163,16 @@ if [ -n "$TARGET_USER" ] && [ "$TARGET_USER" != "root" ]; then
       TARGET_DISPLAY="$(ls /tmp/.X11-unix/ 2>/dev/null | sed 's/^X/:/' | head -n 1 || true)"
     fi
     TARGET_DISPLAY="${TARGET_DISPLAY:-:0}"
-    su - "$TARGET_USER" -c "DISPLAY=$TARGET_DISPLAY XDG_RUNTIME_DIR=/run/user/$TARGET_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TARGET_UID/bus nohup /usr/bin/keypod --background >/dev/null 2>&1 &" >/dev/null 2>&1 || true
+    if command -v systemd-run >/dev/null 2>&1 && [ -S "/run/user/$TARGET_UID/bus" ]; then
+      systemd-run --machine="${TARGET_USER}@.host" --user --no-block \
+        --setenv="DISPLAY=$TARGET_DISPLAY" \
+        --setenv="XDG_RUNTIME_DIR=/run/user/$TARGET_UID" \
+        --setenv="DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TARGET_UID/bus" \
+        /usr/bin/keypod --background >/dev/null 2>&1 || \
+      su - "$TARGET_USER" -c "DISPLAY=$TARGET_DISPLAY XDG_RUNTIME_DIR=/run/user/$TARGET_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TARGET_UID/bus nohup /usr/bin/keypod --background >/dev/null 2>&1 &" >/dev/null 2>&1 || true
+    else
+      su - "$TARGET_USER" -c "DISPLAY=$TARGET_DISPLAY XDG_RUNTIME_DIR=/run/user/$TARGET_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TARGET_UID/bus nohup /usr/bin/keypod --background >/dev/null 2>&1 &" >/dev/null 2>&1 || true
+    fi
   fi
 fi
 exit 0
