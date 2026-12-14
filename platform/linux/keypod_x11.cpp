@@ -1,10 +1,12 @@
-// KeyPod X11 Direct Engine — Gõ tiếng Việt siêu nhanh trên mọi ứng dụng X11 (Linux Mint, Ubuntu X11, XFCE, MATE...)
+// KeyPod X11 Direct Engine — Gõ tiếng Việt siêu nhanh & chính xác khi gõ nhanh trên mọi ứng dụng X11
 // Không cần cấu hình IBus hay Fcitx5; hoạt động ngay lập tức sau khi mở KeyPod!
-// Tối ưu tốc độ:
-//   - Gõ trực tiếp keycode vật lý cho mọi ký tự ASCII (0 XChangeKeyboardMapping, 0ms sleep)
-//   - LRU cache cho spare keycodes tiếng Việt (giảm >85% MappingNotify toàn hệ thống)
-//   - Cache CapsLock & throttle đọc config (0 X11 round-trip thừa trên từng phím bấm)
-//   - Tự dọn synthetic event queue theo thời gian để dùng lâu hàng giờ không bị chậm dần
+// Tối ưu tốc độ & chống mất chữ / mất dấu khi gõ nhanh (Key Rollover):
+//   - Đọc XQueryKeymap trực tiếp từ X Server trước khi gửi phím: tự nhả phím đang bị ngón tay giữ trước khi tap
+//     -> chống X11 nuốt KeyPress (sửa lỗi "mình"->"mìn", "nguyên"->"nguyê") & không để sót entry bẩn trong queue
+//   - Thực hiện XChangeKeyboardMapping + đồng bộ TRƯỚC khi gửi BackSpace -> 0ms khoảng trống giữa BS và chữ mới
+//   - Gõ trực tiếp keycode vật lý cho mọi ký tự ASCII (0 MappingNotify, 0ms sleep)
+//   - Tái sử dụng & dọn sạch toàn bộ spare slots (kể cả sau restart/upgrade) + Pre-warm top chữ tiếng Việt phổ biến
+//   - Cache CapsLock & throttle đọc config + tự dọn synthetic queue theo thời gian
 // Giấy phép: MIT License
 
 #include <X11/XKBlib.h>
@@ -61,6 +63,7 @@ KeyCode g_bs_kc = 0;
 KeyCode g_shift_l_kc = 0;
 KeyCode g_shift_r_kc = 0;
 std::array<AsciiKeyInfo, 128> g_ascii_map{};
+std::array<bool, 256> g_phys_down{};
 std::vector<SpareSlot> g_spare_slots;
 uint64_t g_lru_clock = 0;
 std::atomic<bool> g_running{true};
@@ -146,6 +149,36 @@ void build_ascii_keymap(Display* dpy) {
   }
 }
 
+bool is_reusable_keypod_slot(int kc, const KeySym* row, int syms_per_kc) {
+  bool all_empty = true;
+  for (int s = 0; s < syms_per_kc; ++s) {
+    if (row[s] != NoSymbol) {
+      all_empty = false;
+      break;
+    }
+  }
+  if (all_empty) return true;
+
+  // Tái nhận diện slot do phiên KeyPod trước đó ánh xạ ({ks, ks, ks, ks}) để không bị tụt về 1 slot sau restart/upgrade
+  KeySym s0 = row[0];
+  if (s0 == NoSymbol || syms_per_kc < 4) return false;
+  for (int s = 1; s < 4; ++s) {
+    if (row[s] != s0) return false;
+  }
+  for (int s = 4; s < syms_per_kc; ++s) {
+    if (row[s] != NoSymbol && row[s] != s0) return false;
+  }
+  if ((s0 & 0xFF000000U) == 0x01000000U) {
+    return true;  // Keysym Unicode 0x0100xxxx — chữ ký đặc trưng của KeyPod
+  }
+  // Tái thu hồi cả slot ASCII cũ (v1.0.6–v1.0.8) ở keycode >= 90 khi ký tự đó đã có phím vật lý chuẩn
+  if (kc >= 90 && s0 >= 0x20 && s0 <= 0x7E &&
+      g_ascii_map[s0].kc != 0 && g_ascii_map[s0].kc != static_cast<KeyCode>(kc)) {
+    return true;
+  }
+  return false;
+}
+
 std::vector<SpareSlot> find_spare_slots(Display* dpy) {
   std::vector<SpareSlot> pool;
   int min_kc = 0, max_kc = 0;
@@ -153,17 +186,19 @@ std::vector<SpareSlot> find_spare_slots(Display* dpy) {
   int syms_per_kc = 0;
   KeySym* map = XGetKeyboardMapping(dpy, static_cast<KeyCode>(min_kc), max_kc - min_kc + 1, &syms_per_kc);
   if (map && syms_per_kc > 0) {
-    // Lấy tối đa 24 keycode trống trong vùng 90..248 (tương thích tốt với XKB/GTK3/Electron)
+    auto try_add = [&](int kc) {
+      if (kc < min_kc || kc > max_kc || pool.size() >= 24) return;
+      const KeySym* row = map + (kc - min_kc) * syms_per_kc;
+      if (is_reusable_keypod_slot(kc, row, syms_per_kc)) {
+        KeySym existing = (row[0] != NoSymbol && (row[0] & 0xFF000000U) == 0x01000000U) ? row[0] : NoSymbol;
+        pool.push_back(SpareSlot{static_cast<KeyCode>(kc), existing, 0});
+      }
+    };
     for (int kc = std::min(max_kc, 248); kc >= std::max(min_kc, 90); --kc) {
-      bool empty = true;
-      int idx = (kc - min_kc) * syms_per_kc;
-      for (int s = 0; s < syms_per_kc; ++s) {
-        if (map[idx + s] != NoSymbol) { empty = false; break; }
-      }
-      if (empty) {
-        pool.push_back(SpareSlot{static_cast<KeyCode>(kc), NoSymbol, 0});
-        if (pool.size() >= 24) break;
-      }
+      try_add(kc);
+    }
+    if (min_kc < 90) {
+      try_add(min_kc);  // Thường là keycode 8 trống chuẩn trên X11 evdev
     }
     XFree(map);
   }
@@ -173,8 +208,42 @@ std::vector<SpareSlot> find_spare_slots(Display* dpy) {
   return pool;
 }
 
+void clear_spare_slots(Display* dpy) {
+  if (!dpy || g_spare_slots.empty()) return;
+  KeySym empty_syms[4] = {NoSymbol, NoSymbol, NoSymbol, NoSymbol};
+  for (auto& slot : g_spare_slots) {
+    XChangeKeyboardMapping(dpy, slot.kc, 4, empty_syms, 1);
+    slot.sym = NoSymbol;
+  }
+  XSync(dpy, False);
+}
+
+// Ánh xạ sẵn các chữ tiếng Việt có tần suất cao nhất ngay lúc khởi động để giảm tối đa MappingNotify khi gõ
+void prewarm_common_vietnamese(Display* dpy) {
+  static constexpr char32_t COMMON_VIET[] = {
+      U'đ', U'à', U'á', U'ó', U'ô', U'ê', U'â', U'ơ',
+      U'ư', U'ă', U'ạ', U'ì', U'ế', U'ệ', U'ộ', U'ớ',
+      U'ờ', U'ấ', U'ề', U'ị', U'ể', U'ố', U'ứ', U'ừ',
+  };
+  size_t n = std::min(g_spare_slots.size(), sizeof(COMMON_VIET) / sizeof(COMMON_VIET[0]));
+  bool changed = false;
+  for (size_t i = 0; i < n; ++i) {
+    KeySym ks = 0x01000000U | static_cast<KeySym>(COMMON_VIET[i]);
+    if (g_spare_slots[i].sym != ks) {
+      KeySym syms[4] = {ks, ks, ks, ks};
+      XChangeKeyboardMapping(dpy, g_spare_slots[i].kc, 4, syms, 1);
+      g_spare_slots[i].sym = ks;
+      changed = true;
+    }
+    g_spare_slots[i].last_used = ++g_lru_clock;
+  }
+  if (changed) {
+    XSync(dpy, False);
+  }
+}
+
 void prune_stale_synth_locked(std::deque<SynthEntry>& q, SteadyClock::time_point now) {
-  while (!q.empty() && (now - q.front().ts) > std::chrono::milliseconds(600)) {
+  while (!q.empty() && (now - q.front().ts) > std::chrono::milliseconds(250)) {
     q.pop_front();
   }
   while (q.size() > 96) {
@@ -193,11 +262,6 @@ void inject_key_event(KeyCode kc, bool press) {
   XTestFakeKeyEvent(g_send_dpy, kc, press ? True : False, CurrentTime);
 }
 
-void inject_tap(KeyCode kc) {
-  inject_key_event(kc, true);
-  inject_key_event(kc, false);
-}
-
 struct PlannedKey {
   KeyCode kc = 0;
   bool is_ascii_phys = false;
@@ -205,7 +269,6 @@ struct PlannedKey {
   bool is_letter = false;
 };
 
-// Tìm slot sẵn có trong LRU cache hoặc chọn slot ít dùng nhất không nằm trong tập đang giữ của lô hiện tại
 int acquire_spare_slot(KeySym ks, const std::vector<bool>& pinned, bool& needs_remap) {
   for (size_t i = 0; i < g_spare_slots.size(); ++i) {
     if (g_spare_slots[i].sym == ks) {
@@ -235,26 +298,68 @@ int acquire_spare_slot(KeySym ks, const std::vector<bool>& pinned, bool& needs_r
 void send_replacement(int backspaces, const std::string& utf8_text) {
   auto cps = keypod::tables::utf8_to_u32(utf8_text);
 
+  char x_keys[32] = {};
+  bool has_x_keys = false;
   bool phys_shift_l = g_shift_l;
   bool phys_shift_r = g_shift_r;
   bool cur_shift_l = phys_shift_l;
   bool cur_shift_r = phys_shift_r;
+
+  auto is_down_in_x = [&](KeyCode kc) -> bool {
+    return (x_keys[kc >> 3] & (1 << (kc & 7))) != 0;
+  };
+  auto set_down_in_x = [&](KeyCode kc, bool down) {
+    if (down) {
+      x_keys[kc >> 3] |= static_cast<char>(1 << (kc & 7));
+    } else {
+      x_keys[kc >> 3] &= static_cast<char>(~(1 << (kc & 7)));
+    }
+  };
+  auto refresh_x_keymap = [&]() {
+    XQueryKeymap(g_send_dpy, x_keys);
+    has_x_keys = true;
+    phys_shift_l = g_shift_l_kc ? is_down_in_x(g_shift_l_kc) : false;
+    phys_shift_r = g_shift_r_kc ? is_down_in_x(g_shift_r_kc) : false;
+    cur_shift_l = phys_shift_l;
+    cur_shift_r = phys_shift_r;
+    g_shift_l = phys_shift_l;
+    g_shift_r = phys_shift_r;
+  };
+  auto safe_inject = [&](KeyCode kc, bool press) {
+    if (kc == 0) return;
+    if (!has_x_keys) refresh_x_keymap();
+    // Chỉ inject khi trạng thái thực tế trong X Server khác đích -> X11 không bao giờ nuốt (NO-OP)
+    // và queue g_expected_press/release không bao giờ bị tồn đọng entry bẩn ăn mất phím thật tiếp theo!
+    if (is_down_in_x(kc) == press) return;
+    set_down_in_x(kc, press);
+    g_phys_down[kc] = press;
+    inject_key_event(kc, press);
+  };
+  auto safe_tap = [&](KeyCode kc) {
+    if (kc == 0) return;
+    if (!has_x_keys) refresh_x_keymap();
+    if (is_down_in_x(kc)) {
+      safe_inject(kc, false);
+    }
+    safe_inject(kc, true);
+    safe_inject(kc, false);
+  };
 
   auto set_virtual_shift = [&](bool want_shift) {
     bool has_shift = cur_shift_l || cur_shift_r;
     if (want_shift == has_shift) return;
     if (want_shift) {
       if (g_shift_l_kc) {
-        inject_key_event(g_shift_l_kc, true);
+        safe_inject(g_shift_l_kc, true);
         cur_shift_l = true;
       }
     } else {
       if (cur_shift_l && g_shift_l_kc) {
-        inject_key_event(g_shift_l_kc, false);
+        safe_inject(g_shift_l_kc, false);
         cur_shift_l = false;
       }
       if (cur_shift_r && g_shift_r_kc) {
-        inject_key_event(g_shift_r_kc, false);
+        safe_inject(g_shift_r_kc, false);
         cur_shift_r = false;
       }
     }
@@ -262,32 +367,31 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
 
   auto restore_physical_shift = [&]() {
     if (cur_shift_l != phys_shift_l && g_shift_l_kc) {
-      inject_key_event(g_shift_l_kc, phys_shift_l);
+      safe_inject(g_shift_l_kc, phys_shift_l);
       cur_shift_l = phys_shift_l;
     }
     if (cur_shift_r != phys_shift_r && g_shift_r_kc) {
-      inject_key_event(g_shift_r_kc, phys_shift_r);
+      safe_inject(g_shift_r_kc, phys_shift_r);
       cur_shift_r = phys_shift_r;
     }
   };
 
-  // Bước 1: Gửi Backspace trước (tạm nhả Shift ảo nếu người dùng đang giữ Shift vật lý)
-  if (backspaces > 0) {
-    set_virtual_shift(false);
-    for (int i = 0; i < backspaces; ++i) {
-      inject_tap(g_bs_kc);
-    }
-    XFlush(g_send_dpy);
-  }
-
   if (cps.empty()) {
-    restore_physical_shift();
-    XFlush(g_send_dpy);
+    if (backspaces > 0) {
+      refresh_x_keymap();
+      set_virtual_shift(false);
+      for (int i = 0; i < backspaces; ++i) safe_tap(g_bs_kc);
+      restore_physical_shift();
+      XFlush(g_send_dpy);
+    }
     return;
   }
 
-  // Bước 2: Chia lô theo LRU spare slots (ASCII dùng keycode vật lý -> 0 remap, 0ms sleep!)
+  // Luôn chuẩn bị XChangeKeyboardMapping của lô đầu tiên TRƯỚC KHI gửi BackSpace
+  // để BackSpace và ký tự thay thế bắn liền mạch 0ms, không bị phím người dùng chen vào giữa!
+  bool sent_backspaces = false;
   size_t pos = 0;
+
   while (pos < cps.size()) {
     std::vector<PlannedKey> batch;
     std::vector<bool> pinned(g_spare_slots.size(), false);
@@ -307,7 +411,6 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
         ++pos;
         continue;
       }
-      // Ký tự ASCII thường có sẵn keycode vật lý -> gõ trực tiếp không cần remap X11!
       if (cp >= 0x20 && cp <= 0x7E && g_ascii_map[cp].kc != 0) {
         const auto& info = g_ascii_map[cp];
         batch.push_back(PlannedKey{info.kc, true, info.need_shift, info.is_letter});
@@ -321,7 +424,6 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
       bool needs_remap = false;
       int slot_idx = acquire_spare_slot(ks, pinned, needs_remap);
       if (slot_idx < 0) {
-        // Hết slot chưa pin trong lô hiện tại -> kết thúc lô để gửi trước
         break;
       }
       pinned[slot_idx] = true;
@@ -338,19 +440,33 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
 
     if (changed_map) {
       XSync(g_send_dpy, False);
-      // Chờ ngắn 6ms để GTK3 / Chromium / Electron kịp nhận MappingNotify
-      std::this_thread::sleep_for(std::chrono::milliseconds(6));
+      // Chờ 8ms TRƯỚC khi gửi BS + chữ để GTK3 / Electron / Chromium kịp xử lý MappingNotify (tránh ra dấu cũ!)
+      std::this_thread::sleep_for(std::chrono::milliseconds(8));
+    }
+
+    // Đọc XQueryKeymap ngay trước khi bắn burst BS + chữ để nắm chính xác 100% phím nào đang bị giữ (Key Rollover)
+    refresh_x_keymap();
+
+    // Gửi BackSpace liền kề ngay trước các phím thay thế (không có bất kỳ sleep nào ở giữa!)
+    if (!sent_backspaces && backspaces > 0) {
+      set_virtual_shift(false);
+      for (int i = 0; i < backspaces; ++i) {
+        safe_tap(g_bs_kc);
+      }
+      sent_backspaces = true;
     }
 
     for (const auto& pk : batch) {
       if (pk.is_ascii_phys) {
         bool want_shift = pk.is_letter ? (pk.need_shift != g_caps_lock) : pk.need_shift;
         set_virtual_shift(want_shift);
-        inject_tap(pk.kc);
+        safe_tap(pk.kc);
       } else {
-        inject_tap(pk.kc);
+        safe_tap(pk.kc);
       }
     }
+
+    restore_physical_shift();
 
     if (pos < cps.size()) {
       XSync(g_send_dpy, False);
@@ -358,7 +474,6 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
     }
   }
 
-  restore_physical_shift();
   XFlush(g_send_dpy);
 }
 
@@ -402,6 +517,9 @@ void record_callback(XPointer, XRecordInterceptData* data) {
     XRecordFreeData(data);
     return;
   }
+
+  // Cập nhật trạng thái phím vật lý (dùng để chống X11 nuốt KeyPress khi Key Rollover)
+  g_phys_down[kc] = is_press;
 
   KeySym raw_ks = XkbKeycodeToKeysym(g_send_dpy, kc, 0, 0);
 
@@ -560,8 +678,10 @@ int main() {
   g_bs_kc = XKeysymToKeycode(g_send_dpy, XK_BackSpace);
   g_shift_l_kc = XKeysymToKeycode(g_send_dpy, XK_Shift_L);
   g_shift_r_kc = XKeysymToKeycode(g_send_dpy, XK_Shift_R);
+  g_phys_down.fill(false);
   build_ascii_keymap(g_send_dpy);
   g_spare_slots = find_spare_slots(g_send_dpy);
+  prewarm_common_vietnamese(g_send_dpy);
   sync_caps_lock(true);
 
   XRecordClientSpec clients = XRecordAllClients;
@@ -580,6 +700,7 @@ int main() {
   XSync(g_ctrl_dpy, False);
   XRecordEnableContext(g_data_dpy, g_rec_ctx, record_callback, nullptr);
 
+  clear_spare_slots(g_send_dpy);
   XRecordFreeContext(g_ctrl_dpy, g_rec_ctx);
   XCloseDisplay(g_send_dpy);
   XCloseDisplay(g_data_dpy);
