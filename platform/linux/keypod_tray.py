@@ -515,24 +515,127 @@ class KeyPodTray:
             self.check_for_updates(interactive=False)
         return False
 
+    def _open_update_progress(self, title: str, subtitle: str) -> Dict:
+        dlg = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        dlg.set_title("Cập nhật KeyPod")
+        if self._win.get_visible():
+            dlg.set_transient_for(self._win)
+            dlg.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        else:
+            dlg.set_position(Gtk.WindowPosition.CENTER)
+        dlg.set_resizable(False)
+        dlg.set_deletable(False)
+        dlg.set_default_size(390, 124)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        outer.set_border_width(18)
+
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        spinner = Gtk.Spinner()
+        spinner.start()
+        lbl_title = Gtk.Label()
+        lbl_title.set_markup(f"<b>{GLib.markup_escape_text(title)}</b>")
+        lbl_title.set_xalign(0.0)
+        lbl_title.set_line_wrap(True)
+        head.pack_start(spinner, False, False, 0)
+        head.pack_start(lbl_title, True, True, 0)
+        outer.pack_start(head, False, False, 0)
+
+        pbar = Gtk.ProgressBar()
+        pbar.set_show_text(True)
+        pbar.set_text("Đang xử lý…")
+        outer.pack_start(pbar, False, False, 2)
+
+        lbl_sub = Gtk.Label(label=subtitle)
+        lbl_sub.set_xalign(0.0)
+        lbl_sub.set_line_wrap(True)
+        outer.pack_start(lbl_sub, False, False, 0)
+
+        dlg.add(outer)
+        dlg.show_all()
+
+        st: Dict = {"win": dlg, "title": lbl_title, "sub": lbl_sub, "pbar": pbar, "spinner": spinner, "pulse_id": 0, "pulsing": True}
+
+        def pulse_tick() -> bool:
+            if not st["pulsing"] or not dlg.get_visible():
+                st["pulse_id"] = 0
+                return False
+            pbar.pulse()
+            return True
+
+        st["pulse_id"] = GLib.timeout_add(90, pulse_tick)
+        return st
+
+    def _set_update_progress(self, st: Optional[Dict], title: Optional[str] = None, subtitle: Optional[str] = None, fraction: Optional[float] = None, text: Optional[str] = None) -> bool:
+        if not st:
+            return False
+        win = st.get("win")
+        if not win or not win.get_visible():
+            return False
+        if title is not None:
+            st["title"].set_markup(f"<b>{GLib.markup_escape_text(title)}</b>")
+        if subtitle is not None:
+            st["sub"].set_text(subtitle)
+        pbar: Gtk.ProgressBar = st["pbar"]
+        if fraction is not None and fraction >= 0.0:
+            st["pulsing"] = False
+            pbar.set_fraction(max(0.0, min(1.0, fraction)))
+            pbar.set_text(text or f"{int(fraction * 100)}%")
+        else:
+            st["pulsing"] = True
+            if text is not None:
+                pbar.set_text(text)
+            if not st.get("pulse_id"):
+                def pulse_tick() -> bool:
+                    if not st["pulsing"] or not win.get_visible():
+                        st["pulse_id"] = 0
+                        return False
+                    pbar.pulse()
+                    return True
+                st["pulse_id"] = GLib.timeout_add(90, pulse_tick)
+        return False
+
+    def _close_update_progress(self, st: Optional[Dict]) -> None:
+        if not st:
+            return
+        st["pulsing"] = False
+        pid = st.get("pulse_id", 0)
+        if pid:
+            try:
+                GLib.source_remove(pid)
+            except Exception:
+                pass
+            st["pulse_id"] = 0
+        try:
+            st["spinner"].stop()
+            st["win"].destroy()
+        except Exception:
+            pass
+
     def check_for_updates(self, interactive: bool = True) -> None:
         if self._updating:
             return
         self._updating = True
+        loading = None
         if interactive:
             self._win.set_update_button_label("Đang kiểm tra…", False)
+            loading = self._open_update_progress(
+                "Đang kiểm tra cập nhật KeyPod…",
+                "Đang kết nối tới máy chủ phát hành, vui lòng chờ giây lát.",
+            )
 
         def worker():
             try:
                 info = keypod_updater.fetch_latest_release()
                 keypod_updater.save_meta({"last_check": time.time()})
-                GLib.idle_add(self._on_update_checked, info, None, interactive)
+                GLib.idle_add(self._on_update_checked, info, None, interactive, loading)
             except Exception as exc:
-                GLib.idle_add(self._on_update_checked, None, str(exc), interactive)
+                GLib.idle_add(self._on_update_checked, None, str(exc), interactive, loading)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_update_checked(self, info: Optional[Dict], err: Optional[str], interactive: bool) -> bool:
+    def _on_update_checked(self, info: Optional[Dict], err: Optional[str], interactive: bool, loading: Optional[Dict] = None) -> bool:
+        self._close_update_progress(loading)
         self._updating = False
         self._win.set_update_button_label("Kiểm tra cập nhật", True)
 
@@ -613,19 +716,45 @@ class KeyPodTray:
 
         self._updating = True
         self._win.set_update_button_label("Đang tải cập nhật…", False)
+        latest = info.get("latest_version", "")
+        prog = self._open_update_progress(
+            f"Đang tải KeyPod v{latest}…",
+            f"Tệp: {asset['name']}",
+        )
+
+        def on_prog(received: int, total: int) -> None:
+            if total > 0:
+                frac = min(1.0, received / total)
+                GLib.idle_add(
+                    self._set_update_progress,
+                    prog,
+                    f"Đang tải KeyPod v{latest}…",
+                    f"{asset['name']} ({received / 1024.0:.0f} / {total / 1024.0:.0f} KB)",
+                    frac,
+                    f"{int(frac * 100)}%",
+                )
 
         def worker():
             try:
-                deb_path = keypod_updater.download_deb(asset)
+                deb_path = keypod_updater.download_deb(asset, on_progress=on_prog)
                 GLib.idle_add(self._win.set_update_button_label, "Đang cài đặt…", False)
+                GLib.idle_add(
+                    self._set_update_progress,
+                    prog,
+                    f"Đang cài đặt KeyPod v{latest}…",
+                    "Vui lòng nhập mật khẩu quản trị nếu hệ thống yêu cầu.\nKeyPod sẽ tự khởi động lại sau khi cài xong.",
+                    None,
+                    "Đang cài đặt…",
+                )
                 ok, msg = keypod_updater.install_deb(deb_path)
-                GLib.idle_add(self._on_install_done, ok, msg)
+                GLib.idle_add(self._on_install_done, ok, msg, prog)
             except Exception as exc:
-                GLib.idle_add(self._on_install_done, False, f"Tải hoặc cài đặt thất bại: {exc}")
+                GLib.idle_add(self._on_install_done, False, f"Tải hoặc cài đặt thất bại: {exc}", prog)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_install_done(self, ok: bool, msg: str) -> bool:
+    def _on_install_done(self, ok: bool, msg: str, prog: Optional[Dict] = None) -> bool:
+        self._close_update_progress(prog)
         self._updating = False
         self._win.set_update_button_label("Kiểm tra cập nhật", True)
         if ok:
