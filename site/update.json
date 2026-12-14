@@ -1,25 +1,25 @@
 {
-  "version": "1.0.10",
-  "tag_name": "v1.0.10",
-  "html_url": "https://github.com/phuclt093/KeyPod/releases/tag/v1.0.10",
-  "notes": "Sửa triệt để lỗi mất chữ cuối và mất dấu khi gõ nhanh trên Linux X11: chống Key Rollover bằng XQueryKeymap trực tiếp từ X Server, đồng bộ keymap trước BackSpace (0ms khoảng trống), thu hồi đủ 19 spare slots sau khởi động lại và pre-warm 24 chữ tiếng Việt phổ biến nhất.",
-  "published_at": "2026-12-14T07:25:00Z",
+  "version": "1.0.11",
+  "tag_name": "v1.0.11",
+  "html_url": "https://github.com/phuclt093/KeyPod/releases/tag/v1.0.11",
+  "notes": "Sửa triệt để lỗi ăn mất chữ khi gõ dấu trên Linux X11 sau khi Cinnamon/Fcitx/khóa màn hình tự reset keymap: xác minh trực tiếp slot trên X Server (~0.03ms) trước khi gõ, tự động bắt MappingNotify đồng bộ lại cache, bỏ keycode 8 và không xóa slot khi thoát để tránh tranh chấp lúc nâng cấp.",
+  "published_at": "2026-12-14T10:00:00Z",
   "assets": [
     {
-      "name": "KeyPod-Setup-1.0.10.exe",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.10/KeyPod-Setup-1.0.10.exe"
+      "name": "KeyPod-Setup-1.0.11.exe",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.11/KeyPod-Setup-1.0.11.exe"
     },
     {
-      "name": "KeyPod-Portable-1.0.10.exe",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.10/KeyPod-Portable-1.0.10.exe"
+      "name": "KeyPod-Portable-1.0.11.exe",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.11/KeyPod-Portable-1.0.11.exe"
     },
     {
-      "name": "keypod_1.0.10_amd64.deb",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.10/keypod_1.0.10_amd64.deb"
+      "name": "keypod_1.0.11_amd64.deb",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.11/keypod_1.0.11_amd64.deb"
     },
     {
-      "name": "KeyPod-1.0.10-macOS.dmg",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.10/KeyPod-1.0.10-macOS.dmg"
+      "name": "KeyPod-1.0.11-macOS.dmg",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.11/KeyPod-1.0.11-macOS.dmg"
     }
   ]
 }

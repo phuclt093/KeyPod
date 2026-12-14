@@ -197,9 +197,6 @@ std::vector<SpareSlot> find_spare_slots(Display* dpy) {
     for (int kc = std::min(max_kc, 248); kc >= std::max(min_kc, 90); --kc) {
       try_add(kc);
     }
-    if (min_kc < 90) {
-      try_add(min_kc);  // Thường là keycode 8 trống chuẩn trên X11 evdev
-    }
     XFree(map);
   }
   if (pool.empty()) {
@@ -208,14 +205,48 @@ std::vector<SpareSlot> find_spare_slots(Display* dpy) {
   return pool;
 }
 
-void clear_spare_slots(Display* dpy) {
-  if (!dpy || g_spare_slots.empty()) return;
-  KeySym empty_syms[4] = {NoSymbol, NoSymbol, NoSymbol, NoSymbol};
-  for (auto& slot : g_spare_slots) {
-    XChangeKeyboardMapping(dpy, slot.kc, 4, empty_syms, 1);
-    slot.sym = NoSymbol;
+// Xác minh trực tiếp trên X Server (~0.03ms) rằng slot vẫn đang giữ đúng keysym ks
+// (chống mất chữ khi Cinnamon / Fcitx / setxkbmap / khóa màn hình tự reset keymap X11 về NoSymbol!)
+bool slot_matches_server(Display* dpy, KeyCode kc, KeySym expected_ks) {
+  int syms_per_kc = 0;
+  KeySym* row = XGetKeyboardMapping(dpy, kc, 1, &syms_per_kc);
+  if (!row) return false;
+  bool ok = (syms_per_kc > 0 && row[0] == expected_ks);
+  if (ok && syms_per_kc >= 2 && row[1] != expected_ks && row[1] != NoSymbol) {
+    ok = false;
   }
-  XSync(dpy, False);
+  XFree(row);
+  return ok;
+}
+
+void drain_mapping_events(Display* dpy, bool resync_if_changed) {
+  bool saw_kbd_change = false;
+  while (XPending(dpy) > 0) {
+    XEvent xev;
+    XNextEvent(dpy, &xev);
+    if (xev.type == MappingNotify && xev.xmapping.request == MappingKeyboard) {
+      XRefreshKeyboardMapping(&xev.xmapping);
+      saw_kbd_change = true;
+    }
+  }
+  if (saw_kbd_change && resync_if_changed) {
+    build_ascii_keymap(dpy);
+    int min_kc = 0, max_kc = 0;
+    XDisplayKeycodes(dpy, &min_kc, &max_kc);
+    int syms_per_kc = 0;
+    KeySym* map = XGetKeyboardMapping(dpy, static_cast<KeyCode>(min_kc), max_kc - min_kc + 1, &syms_per_kc);
+    if (map && syms_per_kc > 0) {
+      for (auto& slot : g_spare_slots) {
+        if (slot.kc >= min_kc && slot.kc <= max_kc) {
+          KeySym live = map[(slot.kc - min_kc) * syms_per_kc];
+          if (live != slot.sym) {
+            slot.sym = (live != NoSymbol && (live & 0xFF000000U) == 0x01000000U) ? live : NoSymbol;
+          }
+        }
+      }
+      XFree(map);
+    }
+  }
 }
 
 // Ánh xạ sẵn các chữ tiếng Việt có tần suất cao nhất ngay lúc khởi động để giảm tối đa MappingNotify khi gõ
@@ -239,6 +270,7 @@ void prewarm_common_vietnamese(Display* dpy) {
   }
   if (changed) {
     XSync(dpy, False);
+    drain_mapping_events(dpy, false);
   }
 }
 
@@ -387,6 +419,9 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
     return;
   }
 
+  // Đồng bộ lại cache ngay nếu desktop (Cinnamon/Fcitx/setxkbmap) vừa tự reset keymap X11
+  drain_mapping_events(g_send_dpy, true);
+
   // Luôn chuẩn bị XChangeKeyboardMapping của lô đầu tiên TRƯỚC KHI gửi BackSpace
   // để BackSpace và ký tự thay thế bắn liền mạch 0ms, không bị phím người dùng chen vào giữa!
   bool sent_backspaces = false;
@@ -427,6 +462,10 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
         break;
       }
       pinned[slot_idx] = true;
+      // Dù cache báo khớp, luôn kiểm tra thực tế trên X Server (~0.03ms) để không bao giờ bắn slot rỗng NoSymbol!
+      if (!needs_remap && !slot_matches_server(g_send_dpy, g_spare_slots[slot_idx].kc, ks)) {
+        needs_remap = true;
+      }
       if (needs_remap) {
         KeySym syms[4] = {ks, ks, ks, ks};
         XChangeKeyboardMapping(g_send_dpy, g_spare_slots[slot_idx].kc, 4, syms, 1);
@@ -440,6 +479,7 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
 
     if (changed_map) {
       XSync(g_send_dpy, False);
+      drain_mapping_events(g_send_dpy, false);
       // Chờ 8ms TRƯỚC khi gửi BS + chữ để GTK3 / Electron / Chromium kịp xử lý MappingNotify (tránh ra dấu cũ!)
       std::this_thread::sleep_for(std::chrono::milliseconds(8));
     }
@@ -700,7 +740,6 @@ int main() {
   XSync(g_ctrl_dpy, False);
   XRecordEnableContext(g_data_dpy, g_rec_ctx, record_callback, nullptr);
 
-  clear_spare_slots(g_send_dpy);
   XRecordFreeContext(g_ctrl_dpy, g_rec_ctx);
   XCloseDisplay(g_send_dpy);
   XCloseDisplay(g_data_dpy);
