@@ -1,25 +1,25 @@
 {
-  "version": "1.0.12",
-  "tag_name": "v1.0.12",
-  "html_url": "https://github.com/phuclt093/KeyPod/releases/tag/v1.0.12",
-  "notes": "Tối ưu triệt để gõ tiếng Việt trên Firefox Linux X11: tự nạp lại đồng loạt 18 chữ phổ biến ngay khi click cửa sổ sau khi desktop reset keymap, dùng KeySym chuẩn X11 (0x00A0..0x00FF) cho nhóm Latin-1 có dấu, tách nhịp 2ms sau BackSpace cho Firefox IPC và tăng thời gian chờ đồng bộ MappingNotify lên 18ms khi miss cache.",
-  "published_at": "2026-12-15T00:56:00Z",
+  "version": "1.0.13",
+  "tag_name": "v1.0.13",
+  "html_url": "https://github.com/phuclt093/KeyPod/releases/tag/v1.0.13",
+  "notes": "Sửa triệt để lỗi mất dấu trên Firefox Linux (đã kiểm chứng thực tế trực tiếp trong Firefox với im-ibus.so): cân chỉnh nhịp chờ đồng bộ D-Bus trước BackSpace (14ms/20ms) và sau BackSpace tỉ lệ theo số ký tự xóa (10 + 4×BS ms) để ký tự có dấu không bao giờ vượt mặt BackSpace rồi bị xóa mất.",
+  "published_at": "2026-12-15T01:17:00Z",
   "assets": [
     {
-      "name": "KeyPod-Setup-1.0.12.exe",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.12/KeyPod-Setup-1.0.12.exe"
+      "name": "KeyPod-Setup-1.0.13.exe",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.13/KeyPod-Setup-1.0.13.exe"
     },
     {
-      "name": "KeyPod-Portable-1.0.12.exe",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.12/KeyPod-Portable-1.0.12.exe"
+      "name": "KeyPod-Portable-1.0.13.exe",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.13/KeyPod-Portable-1.0.13.exe"
     },
     {
-      "name": "keypod_1.0.12_amd64.deb",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.12/keypod_1.0.12_amd64.deb"
+      "name": "keypod_1.0.13_amd64.deb",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.13/keypod_1.0.13_amd64.deb"
     },
     {
-      "name": "KeyPod-1.0.12-macOS.dmg",
-      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.12/KeyPod-1.0.12-macOS.dmg"
+      "name": "KeyPod-1.0.13-macOS.dmg",
+      "browser_download_url": "https://github.com/phuclt093/KeyPod/releases/download/v1.0.13/KeyPod-1.0.13-macOS.dmg"
     }
   ]
 }

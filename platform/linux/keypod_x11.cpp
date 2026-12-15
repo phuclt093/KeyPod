@@ -507,21 +507,27 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
     if (changed_map) {
       XSync(g_send_dpy, False);
       drain_mapping_events(g_send_dpy, false);
-      // Chờ 18ms (> 1 khung hình 60Hz) TRƯỚC khi gửi BS + chữ để Firefox GTK3/Gecko xử lý xong MappingNotify
-      std::this_thread::sleep_for(std::chrono::milliseconds(18));
+      // Chờ 20ms (> 1 khung hình 60Hz) TRƯỚC khi gửi BS + chữ để Firefox GTK3/Gecko xử lý xong MappingNotify
+      // đồng thời để im-ibus.so chuyển tiếp xong phím dấu gốc qua D-Bus trước khi BackSpace tới!
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    } else if (!sent_backspaces && backspaces > 0) {
+      // Kể cả khi cache hit, chờ 14ms trước BackSpace để im-ibus.so trên Firefox chuyển tiếp xong phím vừa gõ
+      std::this_thread::sleep_for(std::chrono::milliseconds(14));
     }
 
     // Đọc XQueryKeymap ngay trước khi bắn burst BS + chữ để nắm chính xác 100% phím nào đang bị giữ (Key Rollover)
     refresh_x_keymap();
 
-    // Gửi BackSpace và tách nhẹ 2ms trước chữ dấu để Firefox multi-process (Parent -> Content IPC) không rơi/trộn sự kiện
+    // Gửi BackSpace và chờ tỉ lệ theo số BackSpace để im-ibus.so trên Firefox hoàn tất toàn bộ BackSpace
+    // TRƯỚC khi chữ Unicode có dấu được commit (tránh chữ có dấu vượt mặt BS rồi bị chính BS xóa mất!)
     if (!sent_backspaces && backspaces > 0) {
       set_virtual_shift(false);
       for (int i = 0; i < backspaces; ++i) {
         safe_tap(g_bs_kc);
       }
       XSync(g_send_dpy, False);
-      std::this_thread::sleep_for(std::chrono::microseconds(2000));
+      int post_bs_ms = std::min(32, 10 + backspaces * 4);
+      std::this_thread::sleep_for(std::chrono::milliseconds(post_bs_ms));
       sent_backspaces = true;
     }
 
