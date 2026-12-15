@@ -149,6 +149,19 @@ void build_ascii_keymap(Display* dpy) {
   }
 }
 
+inline KeySym cp_to_x11_keysym(char32_t cp) {
+  // Theo chuẩn X11 KeySym: Latin-1 (0x0020..0x007E và 0x00A0..0x00FF như à,á,â,ê,ô,ó,ì,ú...) dùng trực tiếp codepoint,
+  // còn ký tự >= 0x0100 (đ,ă,ơ,ư,ạ,ế,ệ,ộ...) dùng chuẩn 0x01000000 | cp (tương thích 100% Firefox GTK3/XKB & XIM!)
+  if ((cp >= 0x20 && cp <= 0x7E) || (cp >= 0xA0 && cp <= 0xFF)) {
+    return static_cast<KeySym>(cp);
+  }
+  return 0x01000000U | static_cast<KeySym>(cp);
+}
+
+inline bool is_keypod_viet_keysym(KeySym s) {
+  return ((s & 0xFF000000U) == 0x01000000U) || (s >= 0x00A0U && s <= 0x00FFU);
+}
+
 bool is_reusable_keypod_slot(int kc, const KeySym* row, int syms_per_kc) {
   bool all_empty = true;
   for (int s = 0; s < syms_per_kc; ++s) {
@@ -168,8 +181,8 @@ bool is_reusable_keypod_slot(int kc, const KeySym* row, int syms_per_kc) {
   for (int s = 4; s < syms_per_kc; ++s) {
     if (row[s] != NoSymbol && row[s] != s0) return false;
   }
-  if ((s0 & 0xFF000000U) == 0x01000000U) {
-    return true;  // Keysym Unicode 0x0100xxxx — chữ ký đặc trưng của KeyPod
+  if (is_keypod_viet_keysym(s0)) {
+    return true;
   }
   // Tái thu hồi cả slot ASCII cũ (v1.0.6–v1.0.8) ở keycode >= 90 khi ký tự đó đã có phím vật lý chuẩn
   if (kc >= 90 && s0 >= 0x20 && s0 <= 0x7E &&
@@ -190,7 +203,7 @@ std::vector<SpareSlot> find_spare_slots(Display* dpy) {
       if (kc < min_kc || kc > max_kc || pool.size() >= 24) return;
       const KeySym* row = map + (kc - min_kc) * syms_per_kc;
       if (is_reusable_keypod_slot(kc, row, syms_per_kc)) {
-        KeySym existing = (row[0] != NoSymbol && (row[0] & 0xFF000000U) == 0x01000000U) ? row[0] : NoSymbol;
+        KeySym existing = (row[0] != NoSymbol && is_keypod_viet_keysym(row[0])) ? row[0] : NoSymbol;
         pool.push_back(SpareSlot{static_cast<KeyCode>(kc), existing, 0});
       }
     };
@@ -219,7 +232,9 @@ bool slot_matches_server(Display* dpy, KeyCode kc, KeySym expected_ks) {
   return ok;
 }
 
-void drain_mapping_events(Display* dpy, bool resync_if_changed) {
+void prewarm_common_vietnamese(Display* dpy);
+
+bool drain_mapping_events(Display* dpy, bool resync_if_changed) {
   bool saw_kbd_change = false;
   while (XPending(dpy) > 0) {
     XEvent xev;
@@ -240,16 +255,17 @@ void drain_mapping_events(Display* dpy, bool resync_if_changed) {
         if (slot.kc >= min_kc && slot.kc <= max_kc) {
           KeySym live = map[(slot.kc - min_kc) * syms_per_kc];
           if (live != slot.sym) {
-            slot.sym = (live != NoSymbol && (live & 0xFF000000U) == 0x01000000U) ? live : NoSymbol;
+            slot.sym = (live != NoSymbol && is_keypod_viet_keysym(live)) ? live : NoSymbol;
           }
         }
       }
       XFree(map);
     }
   }
+  return saw_kbd_change;
 }
 
-// Ánh xạ sẵn các chữ tiếng Việt có tần suất cao nhất ngay lúc khởi động để giảm tối đa MappingNotify khi gõ
+// Ánh xạ sẵn các chữ tiếng Việt có tần suất cao nhất ngay lúc khởi động (hoặc khi desktop vừa reset keymap)
 void prewarm_common_vietnamese(Display* dpy) {
   static constexpr char32_t COMMON_VIET[] = {
       U'đ', U'à', U'á', U'ó', U'ô', U'ê', U'â', U'ơ',
@@ -259,7 +275,7 @@ void prewarm_common_vietnamese(Display* dpy) {
   size_t n = std::min(g_spare_slots.size(), sizeof(COMMON_VIET) / sizeof(COMMON_VIET[0]));
   bool changed = false;
   for (size_t i = 0; i < n; ++i) {
-    KeySym ks = 0x01000000U | static_cast<KeySym>(COMMON_VIET[i]);
+    KeySym ks = cp_to_x11_keysym(COMMON_VIET[i]);
     if (g_spare_slots[i].sym != ks) {
       KeySym syms[4] = {ks, ks, ks, ks};
       XChangeKeyboardMapping(dpy, g_spare_slots[i].kc, 4, syms, 1);
@@ -271,6 +287,19 @@ void prewarm_common_vietnamese(Display* dpy) {
   if (changed) {
     XSync(dpy, False);
     drain_mapping_events(dpy, false);
+  }
+}
+
+void restore_slots_if_wiped(Display* dpy) {
+  if (g_spare_slots.empty()) return;
+  size_t empty_cnt = 0;
+  for (const auto& s : g_spare_slots) {
+    if (s.sym == NoSymbol) ++empty_cnt;
+  }
+  // Nếu Cinnamon / ibus-daemon vừa xóa trắng keymap khi chuyển cửa sổ sang Firefox,
+  // nạp lại đồng loạt 1 lần ngay lúc người dùng click để lúc gõ có 0ms delay & 0 MappingNotify!
+  if (empty_cnt * 2 >= g_spare_slots.size()) {
+    prewarm_common_vietnamese(dpy);
   }
 }
 
@@ -453,9 +482,7 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
         continue;
       }
 
-      KeySym ks = (cp >= 0x20 && cp <= 0x7E)
-                      ? static_cast<KeySym>(cp)
-                      : (0x01000000U | static_cast<KeySym>(cp));
+      KeySym ks = cp_to_x11_keysym(cp);
       bool needs_remap = false;
       int slot_idx = acquire_spare_slot(ks, pinned, needs_remap);
       if (slot_idx < 0) {
@@ -480,19 +507,21 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
     if (changed_map) {
       XSync(g_send_dpy, False);
       drain_mapping_events(g_send_dpy, false);
-      // Chờ 8ms TRƯỚC khi gửi BS + chữ để GTK3 / Electron / Chromium kịp xử lý MappingNotify (tránh ra dấu cũ!)
-      std::this_thread::sleep_for(std::chrono::milliseconds(8));
+      // Chờ 18ms (> 1 khung hình 60Hz) TRƯỚC khi gửi BS + chữ để Firefox GTK3/Gecko xử lý xong MappingNotify
+      std::this_thread::sleep_for(std::chrono::milliseconds(18));
     }
 
     // Đọc XQueryKeymap ngay trước khi bắn burst BS + chữ để nắm chính xác 100% phím nào đang bị giữ (Key Rollover)
     refresh_x_keymap();
 
-    // Gửi BackSpace liền kề ngay trước các phím thay thế (không có bất kỳ sleep nào ở giữa!)
+    // Gửi BackSpace và tách nhẹ 2ms trước chữ dấu để Firefox multi-process (Parent -> Content IPC) không rơi/trộn sự kiện
     if (!sent_backspaces && backspaces > 0) {
       set_virtual_shift(false);
       for (int i = 0; i < backspaces; ++i) {
         safe_tap(g_bs_kc);
       }
+      XSync(g_send_dpy, False);
+      std::this_thread::sleep_for(std::chrono::microseconds(2000));
       sent_backspaces = true;
     }
 
@@ -510,7 +539,7 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
 
     if (pos < cps.size()) {
       XSync(g_send_dpy, False);
-      std::this_thread::sleep_for(std::chrono::milliseconds(8));
+      std::this_thread::sleep_for(std::chrono::milliseconds(16));
     }
   }
 
@@ -542,7 +571,13 @@ void record_callback(XPointer, XRecordInterceptData* data) {
   KeyCode kc = ev->u.u.detail;
 
   if (type == ButtonPress) {
-    g_engine.reset();
+    // Chỉ reset từ khi click chuột thật (trái/giữa/phải = 1/2/3), bỏ qua cuộn bánh xe (4..7)
+    if (kc >= 1 && kc <= 3) {
+      g_engine.reset();
+      if (drain_mapping_events(g_send_dpy, true)) {
+        restore_slots_if_wiped(g_send_dpy);
+      }
+    }
     XRecordFreeData(data);
     return;
   }

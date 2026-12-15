@@ -3,7 +3,7 @@
 ; Hỗ trợ cài KHÔNG CẦN quyền Admin, tự khởi động cùng Windows, gỡ cài đặt sạch sẽ.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.11"
+  #define AppVersion "1.0.12"
 #endif
 
 [Setup]
