@@ -273,10 +273,10 @@ static NSString* currentAppVersion() {
 }
 
 static NSComparisonResult compareVersions(NSString* a, NSString* b) {
-  NSString* ca = [[a stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-      stringByReplacingOccurrencesOfString:@"v" withString:@"" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:NSMakeRange(0, [a length])];
-  NSString* cb = [[b stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-      stringByReplacingOccurrencesOfString:@"v" withString:@"" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:NSMakeRange(0, [b length])];
+  NSString* ca = [a stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  NSString* cb = [b stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if ([ca hasPrefix:@"v"] || [ca hasPrefix:@"V"]) ca = [ca substringFromIndex:1];
+  if ([cb hasPrefix:@"v"] || [cb hasPrefix:@"V"]) cb = [cb substringFromIndex:1];
   return [ca compare:cb options:NSNumericSearch];
 }
 

@@ -35,8 +35,8 @@
     <section class="hero">
       <div>
         <p class="kicker"><span class="kicker-dot"></span>Telex · VNI · Gõ tắt · Offline</p>
-        <h1>Gõ tiếng Việt mượt mà, thông minh trên Windows &amp; Linux</h1>
-        <p class="sub">Bộ gõ gọn nhẹ chạy hoàn toàn trên máy bạn. Hỗ trợ bỏ dấu tự do Telex/VNI, tự bảo vệ từ tiếng Anh khi lập trình hay soạn văn bản, gõ tắt giữ nguyên viết hoa và chuyển mã nhanh khi cần.</p>
+        <h1>Gõ tiếng Việt.<br><em>Đúng dấu, đúng ý.</em></h1>
+        <p class="sub">Chọn Telex hoặc VNI, tạo phím gõ tắt và chuyển mã ngay trên máy. Hỗ trợ Windows, macOS và Linux.</p>
         <div class="row">
           <a class="btn js-dl" href="download.html">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -59,7 +59,7 @@
           </span>
           <span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
-            Không lỗi từ tiếng Anh
+            Giữ nguyên từ tiếng Anh
           </span>
         </div>
       </div>
@@ -288,7 +288,7 @@
           ? 'https://github.com/phuclt093/KeyPod/releases/download/v1.0.13/KeyPod-1.0.13-macOS.dmg'
           : 'https://github.com/phuclt093/KeyPod/releases/download/v1.0.13/keypod_1.0.13_amd64.deb';
       document.querySelectorAll('.js-dl').forEach(function (a) {
-        a.href = file;
+        if (/Windows NT|Linux x86_64|Macintosh/.test(ua) && !/Android|iPhone|iPad/.test(ua)) a.href = file;
       });
 
       var method = 'telex';
