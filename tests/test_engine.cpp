@@ -1,5 +1,6 @@
 #include "keypod_core.hpp"
 #include "keypod_api.h"
+#include "../platform/linux/x11_timing.hpp"
 
 #include <cassert>
 #include <filesystem>
@@ -80,6 +81,20 @@ void expect_true(const std::string& name, bool cond) {
 
 int main() {
   std::cout << "=== KeyPod Core Engine Tests ===\n";
+
+  {
+    const auto fast = X11Timing::select("fcitx", "@im=fcitx", nullptr);
+    const auto compat = X11Timing::select("ibus", "@im=fcitx", nullptr);
+    assert(fast.before_ms(false, true) == 0 && fast.after_ms(3) == 0);
+    assert(fast.before_ms(true, true) == 3);
+    assert(compat.before_ms(true, true) == 20 && compat.after_ms(3) == 22);
+    assert(X11Timing::select(nullptr, "@im=fcitx", nullptr).fast);
+    assert(!X11Timing::select("fcitx", nullptr, "compat").fast);
+    assert(!X11Timing::select(nullptr, nullptr, nullptr).fast);
+    Engine eng;
+    expect_eq("Telex: dấu ở cuối từ trước Space", simulate_typing(eng, "nhaapj cais "), "nhập cái ");
+    expect_eq("Telex: đặt dấu sớm, giữ khoảng trắng", simulate_typing(eng, "nhaajp  casi "), "nhập  cái ");
+  }
 
   // 1. Telex cơ bản & bỏ dấu tự do
   {

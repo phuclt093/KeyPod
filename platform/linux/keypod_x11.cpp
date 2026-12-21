@@ -3,7 +3,7 @@
 // Tối ưu tốc độ & chống mất chữ / mất dấu khi gõ nhanh (Key Rollover):
 //   - Đọc XQueryKeymap trực tiếp từ X Server trước khi gửi phím: tự nhả phím đang bị ngón tay giữ trước khi tap
 //     -> chống X11 nuốt KeyPress (sửa lỗi "mình"->"mìn", "nguyên"->"nguyê") & không để sót entry bẩn trong queue
-//   - Thực hiện XChangeKeyboardMapping + đồng bộ TRƯỚC khi gửi BackSpace -> 0ms khoảng trống giữa BS và chữ mới
+//   - Thực hiện XChangeKeyboardMapping + đồng bộ TRƯỚC khi gửi BackSpace (thời gian chờ tùy bộ gõ)
 //   - Gõ trực tiếp keycode vật lý cho mọi ký tự ASCII (0 MappingNotify, 0ms sleep)
 //   - Tái sử dụng & dọn sạch toàn bộ spare slots (kể cả sau restart/upgrade) + Pre-warm top chữ tiếng Việt phổ biến
 //   - Cache CapsLock & throttle đọc config + tự dọn synthetic queue theo thời gian
@@ -22,6 +22,8 @@
 #include <chrono>
 #include <csignal>
 #include <cstring>
+#include <cstdlib>
+#include "x11_timing.hpp"
 #include <deque>
 #include <filesystem>
 #include <iostream>
@@ -357,6 +359,8 @@ int acquire_spare_slot(KeySym ks, const std::vector<bool>& pinned, bool& needs_r
 }
 
 void send_replacement(int backspaces, const std::string& utf8_text) {
+  static const auto timing = keypod::X11Timing::select(
+      std::getenv("GTK_IM_MODULE"), std::getenv("XMODIFIERS"), std::getenv("KEYPOD_X11_TIMING"));
   auto cps = keypod::tables::utf8_to_u32(utf8_text);
 
   char x_keys[32] = {};
@@ -452,7 +456,7 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
   drain_mapping_events(g_send_dpy, true);
 
   // Luôn chuẩn bị XChangeKeyboardMapping của lô đầu tiên TRƯỚC KHI gửi BackSpace
-  // để BackSpace và ký tự thay thế bắn liền mạch 0ms, không bị phím người dùng chen vào giữa!
+  // để giảm nguy cơ phím tiếp theo chen vào giữa.
   bool sent_backspaces = false;
   size_t pos = 0;
 
@@ -504,30 +508,30 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
       ++pos;
     }
 
+    // No spare keycode: leave the original keystroke intact instead of looping.
+    if (batch.empty() && pos < cps.size()) {
+      g_engine.reset();
+      return;
+    }
     if (changed_map) {
       XSync(g_send_dpy, False);
       drain_mapping_events(g_send_dpy, false);
-      // Chờ 20ms (> 1 khung hình 60Hz) TRƯỚC khi gửi BS + chữ để Firefox GTK3/Gecko xử lý xong MappingNotify
-      // đồng thời để im-ibus.so chuyển tiếp xong phím dấu gốc qua D-Bus trước khi BackSpace tới!
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    } else if (!sent_backspaces && backspaces > 0) {
-      // Kể cả khi cache hit, chờ 14ms trước BackSpace để im-ibus.so trên Firefox chuyển tiếp xong phím vừa gõ
-      std::this_thread::sleep_for(std::chrono::milliseconds(14));
     }
-
-    // Đọc XQueryKeymap ngay trước khi bắn burst BS + chữ để nắm chính xác 100% phím nào đang bị giữ (Key Rollover)
+    const bool erase = !sent_backspaces && backspaces > 0;
+    const int before = timing.before_ms(changed_map, erase);
+    if (before) std::this_thread::sleep_for(std::chrono::milliseconds(before));
     refresh_x_keymap();
 
-    // Gửi BackSpace và chờ tỉ lệ theo số BackSpace để im-ibus.so trên Firefox hoàn tất toàn bộ BackSpace
-    // TRƯỚC khi chữ Unicode có dấu được commit (tránh chữ có dấu vượt mặt BS rồi bị chính BS xóa mất!)
-    if (!sent_backspaces && backspaces > 0) {
+    // With Fcitx, flush BackSpace and the replacement together. A sleep here
+    // lets the next physical keystroke (often Space) split the word.
+    if (erase) {
       set_virtual_shift(false);
-      for (int i = 0; i < backspaces; ++i) {
-        safe_tap(g_bs_kc);
+      for (int i = 0; i < backspaces; ++i) safe_tap(g_bs_kc);
+      const int after = timing.after_ms(backspaces);
+      if (after) {
+        XSync(g_send_dpy, False);
+        std::this_thread::sleep_for(std::chrono::milliseconds(after));
       }
-      XSync(g_send_dpy, False);
-      int post_bs_ms = std::min(32, 10 + backspaces * 4);
-      std::this_thread::sleep_for(std::chrono::milliseconds(post_bs_ms));
       sent_backspaces = true;
     }
 

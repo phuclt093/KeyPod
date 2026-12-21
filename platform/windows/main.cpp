@@ -31,7 +31,7 @@
 #include "keypod_core.hpp"
 
 #ifndef KEYPOD_VERSION_STR
-#define KEYPOD_VERSION_STR "1.0.13"
+#define KEYPOD_VERSION_STR "1.0.14"
 #endif
 
 namespace {
