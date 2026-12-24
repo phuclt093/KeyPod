@@ -1,6 +1,7 @@
 #include "keypod_core.hpp"
 #include "keypod_api.h"
 #include "../platform/linux/x11_timing.hpp"
+#include "../platform/linux/x11_pending.hpp"
 
 #include <cassert>
 #include <filesystem>
@@ -86,7 +87,7 @@ int main() {
     const auto fast = X11Timing::select("fcitx", "@im=fcitx", nullptr);
     const auto compat = X11Timing::select("ibus", "@im=fcitx", nullptr);
     assert(fast.before_ms(false, true) == 0 && fast.after_ms(3) == 0);
-    assert(fast.before_ms(true, true) == 3);
+    assert(fast.before_ms(true, true) == 0);
     assert(compat.before_ms(true, true) == 20 && compat.after_ms(3) == 22);
     assert(X11Timing::select(nullptr, "@im=fcitx", nullptr).fast);
     assert(!X11Timing::select("fcitx", nullptr, "compat").fast);
@@ -94,6 +95,44 @@ int main() {
     Engine eng;
     expect_eq("Telex: dấu ở cuối từ trước Space", simulate_typing(eng, "nhaapj cais "), "nhập cái ");
     expect_eq("Telex: đặt dấu sớm, giữ khoảng trắng", simulate_typing(eng, "nhaajp  casi "), "nhập  cái ");
+  }
+
+  // Physical keys arrive before the XRecord callback. Exercise every
+  // possible grouping of the keystrokes into batches of available events.
+  {
+    Config cfg;
+    cfg.method = InputMethod::VNI;
+    auto check = [&](const std::string& keys, const std::string& expected) {
+      for (unsigned mask = 0; mask < (1u << (keys.size() - 1)); ++mask) {
+        Engine engine(cfg);
+        PendingEdit edit;
+        std::u32string screen;
+        for (size_t i = 0; i < keys.size(); ++i) {
+          char ch = keys[i];
+          if (ch == '\b') {
+            screen.pop_back();
+            edit.backspace(engine.process_backspace());
+          } else {
+            screen.push_back(ch);
+            edit.type(ch, engine.process_char(ch));
+          }
+          if (i + 1 == keys.size() || (mask & (1u << i))) {
+            if (edit.erase < 0 || size_t(edit.erase) > screen.size()) return false;
+            screen.resize(screen.size() - edit.erase);
+            screen += edit.suffix;
+            edit = {};
+          }
+        }
+        std::string actual;
+        for (auto cp : screen) tables::append_utf8(actual, cp);
+        if (actual != expected) return false;
+      }
+      return true;
+    };
+    expect_true("X11 VNI: nhập", check("nha6p5 ", "nhập "));
+    expect_true("X11 VNI: cứ", check("cu71 ", "cứ "));
+    expect_true("X11 VNI: kiểm tra", check("kie6m3 tra ", "kiểm tra "));
+    expect_true("X11 VNI: Backspace", check("cu71x\b  ", "cứ  "));
   }
 
   // 1. Telex cơ bản & bỏ dấu tự do

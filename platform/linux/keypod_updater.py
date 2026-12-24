@@ -44,7 +44,7 @@ def get_current_version() -> str:
             return out.split("-", 1)[0].lstrip("vV")
     except Exception:
         pass
-    return "1.0.14"
+    return "1.0.15"
 
 
 def normalize_version(raw: str) -> Tuple[int, int, int, str]:

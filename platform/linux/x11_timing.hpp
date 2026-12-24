@@ -16,7 +16,7 @@ struct X11Timing {
   }
 
   int before_ms(bool remap, bool erase) const {
-    if (remap) return fast ? 3 : 20;
+    if (remap) return fast ? 0 : 20;
     return erase && !fast ? 14 : 0;
   }
   int after_ms(int count) const {

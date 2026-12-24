@@ -24,6 +24,9 @@
 #include <cstring>
 #include <cstdlib>
 #include "x11_timing.hpp"
+#include "x11_pending.hpp"
+#include <poll.h>
+#include <cerrno>
 #include <deque>
 #include <filesystem>
 #include <iostream>
@@ -71,6 +74,9 @@ uint64_t g_lru_clock = 0;
 std::atomic<bool> g_running{true};
 
 keypod::Engine g_engine;
+keypod::PendingEdit pending;
+const auto timing = keypod::X11Timing::select(
+    std::getenv("GTK_IM_MODULE"), std::getenv("XMODIFIERS"), std::getenv("KEYPOD_X11_TIMING"));
 std::string g_cfg_path;
 std::filesystem::file_time_type g_cfg_mtime{};
 bool g_has_cfg_mtime = false;
@@ -359,8 +365,6 @@ int acquire_spare_slot(KeySym ks, const std::vector<bool>& pinned, bool& needs_r
 }
 
 void send_replacement(int backspaces, const std::string& utf8_text) {
-  static const auto timing = keypod::X11Timing::select(
-      std::getenv("GTK_IM_MODULE"), std::getenv("XMODIFIERS"), std::getenv("KEYPOD_X11_TIMING"));
   auto cps = keypod::tables::utf8_to_u32(utf8_text);
 
   char x_keys[32] = {};
@@ -569,7 +573,18 @@ bool consume_if_synthetic(bool is_press, KeyCode kc) {
   return false;
 }
 
-void record_callback(XPointer, XRecordInterceptData* data) {
+void flush_pending() {
+  if (pending.erase > 0 || !pending.suffix.empty())
+    send_replacement(pending.erase, pending.text());
+  pending = {};
+}
+
+void reset_input() {
+  pending = {};
+  g_engine.reset();
+}
+
+void process_record(XPointer, XRecordInterceptData* data) {
   if (!data) return;
   if (data->category != XRecordFromServer) {
     XRecordFreeData(data);
@@ -583,7 +598,7 @@ void record_callback(XPointer, XRecordInterceptData* data) {
   if (type == ButtonPress) {
     // Chỉ reset từ khi click chuột thật (trái/giữa/phải = 1/2/3), bỏ qua cuộn bánh xe (4..7)
     if (kc >= 1 && kc <= 3) {
-      g_engine.reset();
+      reset_input();
       if (drain_mapping_events(g_send_dpy, true)) {
         restore_slots_if_wiped(g_send_dpy);
       }
@@ -632,6 +647,7 @@ void record_callback(XPointer, XRecordInterceptData* data) {
   bool super_k = g_super_l || g_super_r;
 
   if (is_mod) {
+    if ((ctrl || alt || super_k) && (pending.erase || !pending.suffix.empty())) reset_input();
     if (ctrl && shift && !alt && !super_k) {
       g_ctrl_shift_armed = true;
     } else if (g_ctrl_shift_armed && !ctrl && !shift) {
@@ -663,7 +679,7 @@ void record_callback(XPointer, XRecordInterceptData* data) {
   }
 
   if (ctrl || alt || super_k) {
-    g_engine.reset();
+    reset_input();
     XRecordFreeData(data);
     return;
   }
@@ -675,9 +691,7 @@ void record_callback(XPointer, XRecordInterceptData* data) {
 
   if (raw_ks == XK_BackSpace) {
     auto res = g_engine.process_backspace();
-    if (res.handled) {
-      send_replacement(std::max(0, res.backspace_count - 1), res.text);
-    }
+    pending.backspace(res);
     XRecordFreeData(data);
     return;
   }
@@ -685,9 +699,9 @@ void record_callback(XPointer, XRecordInterceptData* data) {
   if (raw_ks == XK_Escape) {
     auto res = g_engine.restore_raw();
     if (res.handled) {
-      send_replacement(res.backspace_count, res.text);
+      pending.replace(res.backspace_count, res.text);
     } else {
-      g_engine.reset();
+      reset_input();
     }
     XRecordFreeData(data);
     return;
@@ -697,7 +711,7 @@ void record_callback(XPointer, XRecordInterceptData* data) {
       raw_ks == XK_Left || raw_ks == XK_Right || raw_ks == XK_Up || raw_ks == XK_Down ||
       raw_ks == XK_Home || raw_ks == XK_End || raw_ks == XK_Page_Up || raw_ks == XK_Page_Down ||
       raw_ks == XK_Delete) {
-    g_engine.reset();
+    reset_input();
     XRecordFreeData(data);
     return;
   }
@@ -719,14 +733,17 @@ void record_callback(XPointer, XRecordInterceptData* data) {
 
   if (ch != 0) {
     auto res = g_engine.process_char(ch);
-    if (res.handled) {
-      send_replacement(res.backspace_count + 1, res.text);
-    }
+    pending.type(ch, res);
   } else if (raw_ks != NoSymbol) {
-    g_engine.reset();
+    reset_input();
   }
 
   XRecordFreeData(data);
+}
+
+void record_callback(XPointer arg, XRecordInterceptData* data) {
+  process_record(arg, data);
+  if (!timing.fast) flush_pending();
 }
 
 void handle_signal(int) {
@@ -783,8 +800,28 @@ int main() {
   }
 
   XSync(g_ctrl_dpy, False);
-  XRecordEnableContext(g_data_dpy, g_rec_ctx, record_callback, nullptr);
-
+  if (!timing.fast) {
+    XRecordEnableContext(g_data_dpy, g_rec_ctx, record_callback, nullptr);
+  } else {
+    if (!XRecordEnableContextAsync(g_data_dpy, g_rec_ctx, record_callback, nullptr)) return 1;
+    pollfd fd{ConnectionNumber(g_data_dpy), POLLIN, 0};
+    while (g_running) {
+      XRecordProcessReplies(g_data_dpy);
+      // Drain ordinary display events too, otherwise XPending can stop
+      // reading record replies when a MappingNotify is queued.
+      while (XPending(g_data_dpy)) {
+        XEvent ev;
+        XNextEvent(g_data_dpy, &ev);
+      }
+      flush_pending();
+      if (!g_running) break;
+      if (poll(&fd, 1, -1) < 0) {
+        if (errno == EINTR) continue;
+        break;
+      }
+      if (fd.revents & (POLLERR | POLLHUP | POLLNVAL)) break;
+    }
+  }
   XRecordFreeContext(g_ctrl_dpy, g_rec_ctx);
   XCloseDisplay(g_send_dpy);
   XCloseDisplay(g_data_dpy);

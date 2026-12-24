@@ -20,10 +20,10 @@ $(BUILD_DIR):
 $(CORE_LIB): $(CORE_SRCS) core/include/keypod_core.hpp core/include/keypod_api.h core/src/viet_tables.hpp | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -shared -o $@ $(CORE_SRCS)
 
-$(X11_BIN): platform/linux/keypod_x11.cpp platform/linux/x11_timing.hpp $(CORE_SRCS) core/include/keypod_core.hpp core/src/viet_tables.hpp | $(BUILD_DIR)
+$(X11_BIN): platform/linux/keypod_x11.cpp platform/linux/x11_timing.hpp platform/linux/x11_pending.hpp $(CORE_SRCS) core/include/keypod_core.hpp core/src/viet_tables.hpp | $(BUILD_DIR)
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -Icore/include -Icore/src -o $@ platform/linux/keypod_x11.cpp $(CORE_SRCS) -lX11 -lXtst -lpthread
 
-$(TEST_BIN): tests/test_engine.cpp platform/linux/x11_timing.hpp $(CORE_SRCS) | $(BUILD_DIR)
+$(TEST_BIN): tests/test_engine.cpp platform/linux/x11_timing.hpp platform/linux/x11_pending.hpp $(CORE_SRCS) | $(BUILD_DIR)
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -Icore/include -o $@ tests/test_engine.cpp $(CORE_SRCS)
 
 test: $(CORE_LIB) $(TEST_BIN)
