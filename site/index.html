@@ -283,9 +283,9 @@
     (function () {
       var ua = navigator.userAgent || '';
       var file = /Win/i.test(ua)
-        ? 'https://github.com/phuclt093/KeyPod/releases/download/v1.0.14/KeyPod-Setup-1.0.14.exe'
+        ? 'https://github.com/phuclt093/KeyPod/releases/download/v1.0.15/KeyPod-Setup-1.0.15.exe'
         : (/Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua))
-          ? 'https://github.com/phuclt093/KeyPod/releases/download/v1.0.14/KeyPod-1.0.14-macOS.dmg'
+          ? 'https://github.com/phuclt093/KeyPod/releases/download/v1.0.15/KeyPod-1.0.15-macOS.dmg'
           : 'https://github.com/phuclt093/KeyPod/releases/download/v1.0.15/keypod_1.0.15_amd64.deb';
       document.querySelectorAll('.js-dl').forEach(function (a) {
         if (/Windows NT|Linux x86_64|Macintosh/.test(ua) && !/Android|iPhone|iPad/.test(ua)) a.href = file;
