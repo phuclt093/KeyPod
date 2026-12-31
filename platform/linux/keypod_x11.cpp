@@ -26,6 +26,8 @@
 #include "x11_timing.hpp"
 #include "x11_pending.hpp"
 #include <poll.h>
+#include <sys/inotify.h>
+#include <unistd.h>
 #include <cerrno>
 #include <deque>
 #include <filesystem>
@@ -91,6 +93,7 @@ bool g_ctrl_l = false, g_ctrl_r = false;
 bool g_alt_l = false, g_alt_r = false;
 bool g_super_l = false, g_super_r = false;
 bool g_ctrl_shift_armed = false;
+bool g_alt_z_latched = false;
 
 bool g_caps_lock = false;
 SteadyClock::time_point g_last_caps_sync{};
@@ -605,6 +608,7 @@ void process_record(XPointer, XRecordInterceptData* data) {
   KeyCode kc = ev->u.u.detail;
 
   if (type == ButtonPress) {
+    g_ctrl_shift_armed = false;
     // Chỉ reset từ khi click chuột thật (trái/giữa/phải = 1/2/3), bỏ qua cuộn bánh xe (4..7)
     if (kc >= 1 && kc <= 3) {
       reset_input();
@@ -656,6 +660,7 @@ void process_record(XPointer, XRecordInterceptData* data) {
   bool super_k = g_super_l || g_super_r;
 
   if (is_mod) {
+    if (!alt) g_alt_z_latched = false;
     if ((ctrl || alt || super_k) && (pending.erase || !pending.suffix.empty())) reset_input();
     if (ctrl && shift && !alt && !super_k) {
       g_ctrl_shift_armed = true;
@@ -671,6 +676,7 @@ void process_record(XPointer, XRecordInterceptData* data) {
     return;
   }
 
+  const bool z_key = raw_ks == XK_z || raw_ks == XK_Z;
   g_ctrl_shift_armed = false;
   if (!is_press) {
     XRecordFreeData(data);
@@ -679,8 +685,13 @@ void process_record(XPointer, XRecordInterceptData* data) {
 
   reload_config_if_changed(false);
 
-  // Alt+Z đổi chế độ V/E
-  if (alt && !ctrl && !super_k && (raw_ks == XK_z || raw_ks == XK_Z)) {
+  // XRecord can deliver auto-repeat as full release/press pairs. Rearm on Alt up.
+  if (alt && !ctrl && !super_k && z_key) {
+    if (g_alt_z_latched) {
+      XRecordFreeData(data);
+      return;
+    }
+    g_alt_z_latched = true;
     g_engine.toggle_enabled();
     save_config_now();
     XRecordFreeData(data);
@@ -813,7 +824,15 @@ int main() {
 
   XSync(g_ctrl_dpy, False);
   if (!XRecordEnableContextAsync(g_data_dpy, g_rec_ctx, process_record, nullptr)) return 1;
-  pollfd fd{XConnectionNumber(g_data_dpy), POLLIN, 0};
+  // Observe completed settings writes, including atomic replacement.
+  // Keep the periodic mtime check as a fallback on unsupported filesystems.
+  int config_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  if (config_fd >= 0 && inotify_add_watch(config_fd,
+      std::filesystem::path(g_cfg_path).parent_path().c_str(), IN_CLOSE_WRITE | IN_MOVED_TO) < 0) {
+    close(config_fd);
+    config_fd = -1;
+  }
+  pollfd fds[] = {{XConnectionNumber(g_data_dpy), POLLIN, 0}, {config_fd, POLLIN, 0}};
   bool retry = false;
   while (g_running) {
     XRecordProcessReplies(g_data_dpy);
@@ -827,12 +846,19 @@ int main() {
     retry = !flush_pending(retry);
     if (retry) continue;
     if (!g_running) break;
-    if (poll(&fd, 1, -1) < 0) {
+    if (poll(fds, 2, -1) < 0) {
       if (errno == EINTR) continue;
       break;
     }
-    if (fd.revents & (POLLERR | POLLHUP | POLLNVAL)) break;
+    if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) break;
+    if (fds[1].revents & POLLIN) {
+      char events[4096];
+      while (read(config_fd, events, sizeof events) > 0) {}
+      g_last_cfg_check = {};
+      reload_config_if_changed(false);
+    }
   }
+  if (config_fd >= 0) close(config_fd);
   XRecordFreeContext(g_ctrl_dpy, g_rec_ctx);
   XCloseDisplay(g_send_dpy);
   XCloseDisplay(g_data_dpy);

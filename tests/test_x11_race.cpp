@@ -45,7 +45,25 @@ extern "C" int XTestFakeKeyEvent(Display*, unsigned int kc, Bool press, unsigned
 }
 
 extern "C" void XRecordFreeData(XRecordInterceptData*) {}
-extern "C" KeySym XkbKeycodeToKeysym(Display*, KeyCode, int, int) { return XK_KP_Down; }
+extern "C" KeySym XkbKeycodeToKeysym(Display*, KeyCode kc, int, int) {
+  switch (kc) {
+    case 37: return XK_Control_L;
+    case 50: return XK_Shift_L;
+    case 64: return XK_Alt_L;
+    case 52: return XK_z;
+    default: return XK_KP_Down;
+  }
+}
+
+static void send_event(int type, KeyCode kc) {
+  xEvent ev{};
+  ev.u.u.type = type;
+  ev.u.u.detail = kc;
+  XRecordInterceptData data{};
+  data.category = XRecordFromServer;
+  data.data = reinterpret_cast<unsigned char*>(&ev);
+  process_record(nullptr, &data);
+}
 extern "C" Bool XkbLookupKeySym(Display*, KeyCode, unsigned int state, unsigned int*, KeySym* ks) {
   *ks = (state & Mod2Mask) ? XK_KP_2 : XK_KP_Down;
   return True;
@@ -99,4 +117,28 @@ int main() {
   if (screen != U"mình ax" || remaps != 1 || queries != 1 ||
       syncs != (timing.fast ? 0 : 1)) return 1;
   std::cout << "  [OK] X11 remap: queries=" << queries << ", syncs=" << syncs << "\n";
+
+  // Use an isolated settings file. Never toggle the user's real input mode.
+  auto tmp = std::filesystem::temp_directory_path() / ("keypod-mode-" + std::to_string(getpid()));
+  if (!std::filesystem::create_directory(tmp)) return 1;
+  g_cfg_path = (tmp / "config.ini").string();
+  save_config_now();
+  send_event(KeyPress, 37);
+  send_event(KeyPress, 50);
+  send_event(ButtonPress, 1);
+  send_event(KeyRelease, 50);
+  send_event(KeyRelease, 37);
+  if (!g_engine.enabled()) return 1;
+  for (bool expected : {false, true}) {
+    send_event(KeyPress, 64);
+    for (int i = 0; i < 4; ++i) {
+      send_event(KeyPress, 52);
+      send_event(KeyRelease, 52);
+      if (g_engine.enabled() != expected) return 1;
+    }
+    send_event(KeyRelease, 64);
+  }
+  std::filesystem::remove(g_cfg_path);
+  std::filesystem::remove(tmp);
+  std::cout << "  [OK] X11 Ctrl+Shift+click and Alt+Z repeat\n";
 }
