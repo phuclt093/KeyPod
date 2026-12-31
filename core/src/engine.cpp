@@ -723,11 +723,13 @@ KeyResult Engine::process_char(char ch) {
     l.upper = (ch >= 'A' && ch <= 'Z');
     letters_.push_back(l);
 
-    // Tiện ích Telex/VNI thông minh: nếu đã gõ "ưo" rồi gõ tiếp phụ âm cuối (vd: tuwong → tương, duwocj → được)
-    // thì tự động chuyển 'o' thành 'ơ' để ra vần "ươ" chuẩn!
+    // Hoàn thiện ưo thành ươ khi có phụ âm cuối hoặc vần ươi, ươu.
+    // Chờ ký tự tiếp theo để vẫn cho phép gõ móc riêng cho o (ngu7o7i2).
     if (!raw_locked_ && !is_onset_obviously_foreign() && letters_.size() >= 3) {
       auto [vs, ve] = find_vowel_span(letters_);
-      if (ve - vs == 2 && ve < static_cast<int>(letters_.size()) &&
+      const bool has_coda = ve - vs == 2 && ve < static_cast<int>(letters_.size());
+      const bool glide = ve - vs == 3 && (letters_[vs + 2].base == 'i' || letters_[vs + 2].base == 'u');
+      if ((has_coda || glide) &&
           letters_[vs].base == 'u' && letters_[vs].mod == 3 &&
           letters_[vs + 1].base == 'o' && letters_[vs + 1].mod == 0) {
         letters_[vs + 1].mod = 3;

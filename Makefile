@@ -26,6 +26,18 @@ $(X11_BIN): platform/linux/keypod_x11.cpp platform/linux/x11_timing.hpp platform
 $(TEST_BIN): tests/test_engine.cpp platform/linux/x11_timing.hpp platform/linux/x11_pending.hpp $(CORE_SRCS) | $(BUILD_DIR)
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -Icore/include -o $@ tests/test_engine.cpp $(CORE_SRCS)
 
+ifeq ($(shell uname -s),Linux)
+$(BUILD_DIR)/test_x11_race: tests/test_x11_race.cpp platform/linux/keypod_x11.cpp platform/linux/x11_timing.hpp platform/linux/x11_pending.hpp $(CORE_LIB)
+	$(CXX) $(CXXFLAGS) -Icore/src -o $@ $< -L$(BUILD_DIR) -lkeypod_core -lX11 -lXtst -lpthread -Wl,-rpath,'$$ORIGIN'
+
+.PHONY: test-x11
+test-x11: $(BUILD_DIR)/test_x11_race
+	KEYPOD_X11_TIMING=fast $<
+	KEYPOD_X11_TIMING=compat $<
+
+test: test-x11
+endif
+
 test: $(CORE_LIB) $(TEST_BIN)
 	./$(TEST_BIN)
 	python3 -c "import sys; from pathlib import Path; sys.path.insert(0, 'platform/linux'); from keypod_core_ffi import CoreEngine; e = CoreEngine(Path('/tmp/keypod_ffi_test_none.ini')); [e.process_char(c) for c in 'Vieetj']; w = e.current_word(); assert w == 'Việt', f'got {w}'; print('  [OK] Python FFI -> libkeypod_core.so:', w)"

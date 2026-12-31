@@ -364,7 +364,14 @@ int acquire_spare_slot(KeySym ks, const std::vector<bool>& pinned, bool& needs_r
   return best;
 }
 
-void send_replacement(int backspaces, const std::string& utf8_text) {
+// New physical keys can arrive while X11 prepares a replacement. Retry
+// before the first edit only: replaying a partially sent batch is unsafe.
+bool record_ready() {
+  pollfd fd{XConnectionNumber(g_data_dpy), POLLIN, 0};
+  return poll(&fd, 1, 0) > 0 && (fd.revents & POLLIN);
+}
+
+bool send_replacement(int backspaces, const std::string& utf8_text, bool retry) {
   auto cps = keypod::tables::utf8_to_u32(utf8_text);
 
   char x_keys[32] = {};
@@ -448,12 +455,13 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
   if (cps.empty()) {
     if (backspaces > 0) {
       refresh_x_keymap();
+      if (record_ready()) return false;
       set_virtual_shift(false);
       for (int i = 0; i < backspaces; ++i) safe_tap(g_bs_kc);
       restore_physical_shift();
       XFlush(g_send_dpy);
     }
-    return;
+    return true;
   }
 
   // Đồng bộ lại cache ngay nếu desktop (Cinnamon/Fcitx/setxkbmap) vừa tự reset keymap X11
@@ -465,6 +473,7 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
   size_t pos = 0;
 
   while (pos < cps.size()) {
+    const bool first_batch = pos == 0;
     std::vector<PlannedKey> batch;
     std::vector<bool> pinned(g_spare_slots.size(), false);
     bool changed_map = false;
@@ -515,27 +524,23 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
     // No spare keycode: leave the original keystroke intact instead of looping.
     if (batch.empty() && pos < cps.size()) {
       g_engine.reset();
-      return;
+      return true;
     }
     if (changed_map) {
       XSync(g_send_dpy, False);
       drain_mapping_events(g_send_dpy, false);
     }
     const bool erase = !sent_backspaces && backspaces > 0;
-    const int before = timing.before_ms(changed_map, erase);
+    const int before = timing.before_ms(changed_map, erase && !retry);
     if (before) std::this_thread::sleep_for(std::chrono::milliseconds(before));
     refresh_x_keymap();
 
-    // With Fcitx, flush BackSpace and the replacement together. A sleep here
-    // lets the next physical keystroke (often Space) split the word.
+    if (first_batch && record_ready()) return false;
+
+    // Keep BackSpace and the new text in the same X11 flush for both modes.
     if (erase) {
       set_virtual_shift(false);
       for (int i = 0; i < backspaces; ++i) safe_tap(g_bs_kc);
-      const int after = timing.after_ms(backspaces);
-      if (after) {
-        XSync(g_send_dpy, False);
-        std::this_thread::sleep_for(std::chrono::milliseconds(after));
-      }
       sent_backspaces = true;
     }
 
@@ -558,6 +563,7 @@ void send_replacement(int backspaces, const std::string& utf8_text) {
   }
 
   XFlush(g_send_dpy);
+  return true;
 }
 
 bool consume_if_synthetic(bool is_press, KeyCode kc) {
@@ -573,10 +579,11 @@ bool consume_if_synthetic(bool is_press, KeyCode kc) {
   return false;
 }
 
-void flush_pending() {
-  if (pending.erase > 0 || !pending.suffix.empty())
-    send_replacement(pending.erase, pending.text());
+bool flush_pending(bool retry) {
+  if ((pending.erase > 0 || !pending.suffix.empty()) &&
+      !send_replacement(pending.erase, pending.text(), retry)) return false;
   pending = {};
+  return true;
 }
 
 void reset_input() {
@@ -741,11 +748,6 @@ void process_record(XPointer, XRecordInterceptData* data) {
   XRecordFreeData(data);
 }
 
-void record_callback(XPointer arg, XRecordInterceptData* data) {
-  process_record(arg, data);
-  if (!timing.fast) flush_pending();
-}
-
 void handle_signal(int) {
   g_running = false;
   if (g_ctrl_dpy && g_rec_ctx) {
@@ -800,27 +802,26 @@ int main() {
   }
 
   XSync(g_ctrl_dpy, False);
-  if (!timing.fast) {
-    XRecordEnableContext(g_data_dpy, g_rec_ctx, record_callback, nullptr);
-  } else {
-    if (!XRecordEnableContextAsync(g_data_dpy, g_rec_ctx, record_callback, nullptr)) return 1;
-    pollfd fd{ConnectionNumber(g_data_dpy), POLLIN, 0};
-    while (g_running) {
-      XRecordProcessReplies(g_data_dpy);
-      // Drain ordinary display events too, otherwise XPending can stop
-      // reading record replies when a MappingNotify is queued.
-      while (XPending(g_data_dpy)) {
-        XEvent ev;
-        XNextEvent(g_data_dpy, &ev);
-      }
-      flush_pending();
-      if (!g_running) break;
-      if (poll(&fd, 1, -1) < 0) {
-        if (errno == EINTR) continue;
-        break;
-      }
-      if (fd.revents & (POLLERR | POLLHUP | POLLNVAL)) break;
+  if (!XRecordEnableContextAsync(g_data_dpy, g_rec_ctx, process_record, nullptr)) return 1;
+  pollfd fd{XConnectionNumber(g_data_dpy), POLLIN, 0};
+  bool retry = false;
+  while (g_running) {
+    XRecordProcessReplies(g_data_dpy);
+    // Drain ordinary display events too, otherwise XPending can stop
+    // reading record replies when a MappingNotify is queued.
+    while (XPending(g_data_dpy)) {
+      XEvent ev;
+      XNextEvent(g_data_dpy, &ev);
     }
+    // A key release during the compatibility delay must not restart the delay.
+    retry = !flush_pending(retry);
+    if (retry) continue;
+    if (!g_running) break;
+    if (poll(&fd, 1, -1) < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (fd.revents & (POLLERR | POLLHUP | POLLNVAL)) break;
   }
   XRecordFreeContext(g_ctrl_dpy, g_rec_ctx);
   XCloseDisplay(g_send_dpy);

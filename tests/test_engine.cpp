@@ -86,9 +86,9 @@ int main() {
   {
     const auto fast = X11Timing::select("fcitx", "@im=fcitx", nullptr);
     const auto compat = X11Timing::select("ibus", "@im=fcitx", nullptr);
-    assert(fast.before_ms(false, true) == 0 && fast.after_ms(3) == 0);
+    assert(fast.before_ms(false, true) == 0);
     assert(fast.before_ms(true, true) == 0);
-    assert(compat.before_ms(true, true) == 20 && compat.after_ms(3) == 22);
+    assert(compat.before_ms(true, true) == 20 && compat.before_ms(false, true) == 14);
     assert(X11Timing::select(nullptr, "@im=fcitx", nullptr).fast);
     assert(!X11Timing::select("fcitx", nullptr, "compat").fast);
     assert(!X11Timing::select(nullptr, nullptr, nullptr).fast);
@@ -129,6 +129,11 @@ int main() {
       }
       return true;
     };
+    expect_true("X11 VNI: người, dấu sớm trước Space", check("ngu7o2i ", "người "));
+    expect_true("X11 VNI: rượu trước dấu câu", check("ru7ou5,", "rượu,"));
+    expect_true("X11 VNI: phím cuối đến sát dấu", check("min2h ", "mình "));
+    expect_true("X11 VNI: dấu cuối và từ tiếp theo", check("minh2 go4 ", "mình gõ "));
+    expect_true("X11 VNI: sửa rồi gõ tiếp", check("min2g\bh ", "mình "));
     expect_true("X11 VNI: nhập", check("nha6p5 ", "nhập "));
     expect_true("X11 VNI: cứ", check("cu71 ", "cứ "));
     expect_true("X11 VNI: kiểm tra", check("kie6m3 tra ", "kiểm tra "));
@@ -138,6 +143,7 @@ int main() {
   // 1. Telex cơ bản & bỏ dấu tự do
   {
     Engine eng;
+    expect_eq("Telex: ươi, ươu", simulate_typing(eng, "nguwoif ruwouj "), "người rượu ");
     expect_eq("Telex: Tiếng Việt", simulate_typing(eng, "Tieengs Vieetj "), "Tiếng Việt ");
     expect_eq("Telex: Cộng hòa (dấu mới)", simulate_typing(eng, "Coongj hoaf "), "Cộng hoà ");
     expect_eq("Telex: được / thương / hướng", simulate_typing(eng, "dduowcj thuowng huowngs "), "được thương hướng ");
@@ -178,6 +184,8 @@ int main() {
     Config vni_cfg;
     vni_cfg.method = InputMethod::VNI;
     Engine eng(vni_cfg);
+    expect_eq("VNI: ươi, ươu, nhiều thứ tự gõ", simulate_typing(eng, "ngu7oi2 nguoi72 ngu7o7i2 tu7oi cu7oi2 ru7ou5 "),
+              "người người người tươi cười rượu ");
     expect_eq("VNI: Tiếng Việt Nam", simulate_typing(eng, "Tie6ng1 Vie6t5 Nam "), "Tiếng Việt Nam ");
     expect_eq("VNI: được / ăn / đ", simulate_typing(eng, "d9uo7c5 a8n "), "được ăn ");
     expect_eq("VNI: viết tắt đc / đ / đt / đk không bị bung số", simulate_typing(eng, "d9c d9 d9t d9k "), "đc đ đt đk ");
