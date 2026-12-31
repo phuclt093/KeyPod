@@ -96,6 +96,9 @@ int main() {
     screen += ch;
     pending.type(ch, g_engine.process_char(ch));
   }
+  char queued;
+  if (write(events[1], "h", 1) != 1 || !input_waiting_for_pending_edit()) return 1;
+  if (read(events[0], &queued, 1) != 1 || input_waiting_for_pending_edit()) return 1;
   bool retry = false;
   for (char next : std::string("h a")) {
     arriving = next;

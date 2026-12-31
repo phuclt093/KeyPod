@@ -850,7 +850,9 @@ void convert_clipboard(keypod::Charset src, keypod::Charset dst) {
 }
 
 LRESULT CALLBACK low_level_mouse_proc(int code, WPARAM wParam, LPARAM lParam) {
-  if (code == HC_ACTION && (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN)) {
+  if (code == HC_ACTION && (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN ||
+                            wParam == WM_MBUTTONDOWN || wParam == WM_XBUTTONDOWN)) {
+    g_ctrl_shift_armed = false;
     g_engine.reset();
   }
   return CallNextHookEx(g_mouse_hook, code, wParam, lParam);
@@ -885,11 +887,14 @@ LRESULT CALLBACK low_level_keyboard_proc(int code, WPARAM wParam, LPARAM lParam)
     return CallNextHookEx(g_kbd_hook, code, wParam, lParam);
   }
 
+  static bool z_down = false;
+  const bool repeat_z = kb->vkCode == 'Z' && z_down;
+  if (kb->vkCode == 'Z') z_down = is_down;
   if (!is_down) return CallNextHookEx(g_kbd_hook, code, wParam, lParam);
 
   // Phím tắt Alt+Z đổi V/E
   if (alt && !ctrl && !win && kb->vkCode == 'Z') {
-    toggle_vi_mode(true);
+    if (!repeat_z) toggle_vi_mode(true);
     return 1;
   }
 

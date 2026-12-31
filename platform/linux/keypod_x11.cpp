@@ -584,6 +584,10 @@ bool consume_if_synthetic(bool is_press, KeyCode kc) {
   return false;
 }
 
+bool input_waiting_for_pending_edit() {
+  return (pending.erase > 0 || !pending.suffix.empty()) && record_ready();
+}
+
 bool flush_pending(bool retry) {
   if ((pending.erase > 0 || !pending.suffix.empty()) &&
       !send_replacement(pending.erase, pending.text(), retry)) return false;
@@ -842,6 +846,8 @@ int main() {
       XEvent ev;
       XNextEvent(g_data_dpy, &ev);
     }
+    // Preserve retry so compat still waits once before the first actual edit.
+    if (input_waiting_for_pending_edit()) continue;
     // A key release during the compatibility delay must not restart the delay.
     retry = !flush_pending(retry);
     if (retry) continue;

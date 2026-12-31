@@ -110,6 +110,13 @@ static CGEventRef eventTapCallback(CGEventTapProxy, CGEventType type, CGEventRef
   bool opt = (flags & kCGEventFlagMaskAlternate) != 0;
   bool cmd = (flags & kCGEventFlagMaskCommand) != 0;
 
+  if (type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown ||
+      type == kCGEventOtherMouseDown) {
+    g_ctrl_shift_armed = false;
+    g_engine.reset();
+    return event;
+  }
+
   if (type == kCGEventFlagsChanged) {
     if (ctrl && shift && !opt && !cmd) {
       g_ctrl_shift_armed = true;
@@ -129,6 +136,7 @@ static CGEventRef eventTapCallback(CGEventTapProxy, CGEventType type, CGEventRef
 
   // Option+Z đổi nhanh V/E
   if (opt && !ctrl && !cmd && keycode == kVK_ANSI_Z) {
+    if (CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat)) return nullptr;
     dispatch_async(dispatch_get_main_queue(), ^{ [g_delegate toggleEnabled]; });
     return nullptr;
   }
@@ -212,7 +220,9 @@ static CGEventRef eventTapCallback(CGEventTapProxy, CGEventType type, CGEventRef
     [alert runModal];
   }
 
-  CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventFlagsChanged);
+  CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventFlagsChanged) |
+                     CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventRightMouseDown) |
+                     CGEventMaskBit(kCGEventOtherMouseDown);
   g_event_tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap,
                                  kCGEventTapOptionDefault, mask, eventTapCallback, nullptr);
   if (g_event_tap) {
