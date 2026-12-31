@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <unordered_map>
+#include <utility>
 
 namespace keypod {
 
@@ -56,6 +57,20 @@ std::string vowel_token(char base, uint8_t mod) {
   }
 }
 
+// Keep a numeric prefix in the rendered text and macro key, but exclude
+// it from spelling checks for lowercase words. Leave short IDs like 2a1 alone.
+template <typename LetterVec>
+int word_start(const LetterVec& letters) {
+  int first = 0;
+  const int n = static_cast<int>(letters.size());
+  while (first < n && is_digit_ascii(letters[first].base)) ++first;
+  if (!first || n - first < 2) return 0;
+  for (int i = first; i < n; ++i) {
+    if (letters[i].upper || !is_alpha_ascii(letters[i].base)) return 0;
+  }
+  return first;
+}
+
 // Trả về (v_start, v_end) — nửa khoảng [v_start, v_end) của cụm nguyên âm chính trong từ.
 // Xử lý chuẩn: "qu" + nguyên âm → u thuộc phụ âm đầu; "gi" + nguyên âm → i thuộc phụ âm đầu.
 template <typename LetterVec>
@@ -73,7 +88,7 @@ std::pair<int, int> find_vowel_span(const LetterVec& letters) {
   }
   // Trường hợp 'g' + 'i' + nguyên âm khác (vd: gia, giờ, giữa, giếng, giục)
   // Lưu ý: nếu 'i' là nguyên âm duy nhất (gì, gìn, gỉ) thì 'i' vẫn là nguyên âm chính!
-  else if (i == 1 && letters[0].base == 'g' && letters[1].base == 'i' &&
+  else if (i > 0 && letters[i - 1].base == 'g' && letters[i].base == 'i' && i == word_start(letters) + 1 &&
            i + 1 < n && tables::is_vowel_base(letters[i + 1].base)) {
     // Ngoại lệ: "giê" (giếng, giết) → 'i' vẫn thuộc phụ âm đầu "gi", nguyên âm là "ê"
     // "gia", "giơ", "giu", "gio" → 'i' thuộc phụ âm đầu "gi"
@@ -183,20 +198,20 @@ std::string Engine::current_unicode() const { return render_unicode(); }
 
 KeyResult Engine::diff_update() {
   std::string next = render_encoded();
-  auto prev_u32 = tables::utf8_to_u32(last_rendered_);
-  auto next_u32 = tables::utf8_to_u32(next);
-
+  // Compare UTF-8 directly. Accented letters may share initial bytes,
+  // so back up to the start of the first changed code point.
   size_t common = 0;
-  while (common < prev_u32.size() && common < next_u32.size() && prev_u32[common] == next_u32[common]) {
-    ++common;
-  }
+  while (common < last_rendered_.size() && common < next.size() &&
+         last_rendered_[common] == next[common]) ++common;
+  while (common && common < next.size() &&
+         (static_cast<unsigned char>(next[common]) & 0xc0) == 0x80) --common;
 
   KeyResult res;
-  res.backspace_count = static_cast<int>(prev_u32.size() - common);
-  for (size_t i = common; i < next_u32.size(); ++i) {
-    tables::append_utf8(res.text, next_u32[i]);
+  for (size_t i = common; i < last_rendered_.size(); ++i) {
+    if ((static_cast<unsigned char>(last_rendered_[i]) & 0xc0) != 0x80) ++res.backspace_count;
   }
-  last_rendered_ = next;
+  res.text = next.substr(common);
+  last_rendered_ = std::move(next);
   res.handled = true;
   return res;
 }
@@ -209,7 +224,7 @@ bool Engine::is_onset_obviously_foreign() const {
   if (vs == 0) return false;
 
   std::string onset;
-  for (int i = 0; i < vs; ++i) {
+  for (int i = word_start(letters_); i < vs; ++i) {
     if (letters_[i].base == 'd' && letters_[i].mod == 4) onset += "dd";
     else onset.push_back(letters_[i].base);
   }
@@ -549,7 +564,7 @@ bool Engine::check_current_spelling(bool final_check) const {
   }
 
   std::string onset;
-  for (int i = 0; i < vs; ++i) {
+  for (int i = word_start(letters_); i < vs; ++i) {
     if (letters_[i].base == 'd' && letters_[i].mod == 4) onset += "dd";
     else onset.push_back(letters_[i].base);
   }
@@ -722,6 +737,13 @@ KeyResult Engine::process_char(char ch) {
     l.base = to_lower_ascii(ch);
     l.upper = (ch >= 'A' && ch <= 'Z');
     letters_.push_back(l);
+
+    // Until a transformation occurs, the application already has the
+    // exact ASCII prefix. Keep it for the next tone or macro expansion.
+    if (!modified_ && cfg_.charset == Charset::Unicode) {
+      last_rendered_.push_back(ch);
+      return KeyResult{};
+    }
 
     // Hoàn thiện ưo thành ươ khi có phụ âm cuối hoặc vần ươi, ươu.
     // Chờ ký tự tiếp theo để vẫn cho phép gõ móc riêng cho o (ngu7o7i2).

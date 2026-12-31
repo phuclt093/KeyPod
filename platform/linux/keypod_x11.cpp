@@ -526,14 +526,16 @@ bool send_replacement(int backspaces, const std::string& utf8_text, bool retry) 
       g_engine.reset();
       return true;
     }
-    if (changed_map) {
+    if (changed_map && !timing.fast) {
       XSync(g_send_dpy, False);
       drain_mapping_events(g_send_dpy, false);
     }
     const bool erase = !sent_backspaces && backspaces > 0;
     const int before = timing.before_ms(changed_map, erase && !retry);
     if (before) std::this_thread::sleep_for(std::chrono::milliseconds(before));
+    // XQueryKeymap also waits for preceding mapping changes on this connection.
     refresh_x_keymap();
+    if (changed_map && timing.fast) drain_mapping_events(g_send_dpy, false);
 
     if (first_batch && record_ready()) return false;
 
@@ -725,6 +727,14 @@ void process_record(XPointer, XRecordInterceptData* data) {
 
   // Hỗ trợ cả phím số Numpad (0-9) khi gõ VNI
   char ch = 0;
+  // Level zero is usually KP_Down for keypad 2. Resolve NumLock and
+  // Shift from this event, not from the current keyboard state.
+  if (raw_ks >= XK_KP_Home && raw_ks <= XK_KP_Delete) {
+    unsigned int consumed = 0;
+    KeySym resolved = NoSymbol;
+    if (XkbLookupKeySym(g_send_dpy, kc, ev->u.keyButtonPointer.state, &consumed, &resolved))
+      raw_ks = resolved;
+  }
   if (raw_ks >= XK_KP_0 && raw_ks <= XK_KP_9) {
     ch = static_cast<char>('0' + (raw_ks - XK_KP_0));
   } else {

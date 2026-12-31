@@ -129,6 +129,9 @@ int main() {
       }
       return true;
     };
+    expect_true("X11 VNI: giữ số đầu và đặt dấu", check("2minh2 ", "2mình "));
+    expect_true("X11 VNI: số đầu, dấu sớm", check("12min2h ", "12mình "));
+    expect_true("X11 VNI: giữ mã và số", check("2FA1 3D9 2a1 ", "2FA1 3D9 2a1 "));
     expect_true("X11 VNI: người, dấu sớm trước Space", check("ngu7o2i ", "người "));
     expect_true("X11 VNI: rượu trước dấu câu", check("ru7ou5,", "rượu,"));
     expect_true("X11 VNI: phím cuối đến sát dấu", check("min2h ", "mình "));
@@ -184,6 +187,9 @@ int main() {
     Config vni_cfg;
     vni_cfg.method = InputMethod::VNI;
     Engine eng(vni_cfg);
+    expect_eq("VNI: đổi dấu cùng tiền tố UTF-8", simulate_typing(eng, "a12 e615 o612 "), "à ệ ồ ");
+    expect_eq("VNI: gõ sau Backspace", simulate_typing(eng, "minx\bh2 "), "mình ");
+    expect_eq("VNI: câu mẫu", simulate_typing(eng, "minh2 d9ang muo6n1 hoi3 "), "mình đang muốn hỏi ");
     expect_eq("VNI: ươi, ươu, nhiều thứ tự gõ", simulate_typing(eng, "ngu7oi2 nguoi72 ngu7o7i2 tu7oi cu7oi2 ru7ou5 "),
               "người người người tươi cười rượu ");
     expect_eq("VNI: Tiếng Việt Nam", simulate_typing(eng, "Tie6ng1 Vie6t5 Nam "), "Tiếng Việt Nam ");

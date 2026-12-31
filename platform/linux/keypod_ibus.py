@@ -117,6 +117,10 @@ class KeyPodIBusEngine(IBus.Engine):
                 self._flush_current_word()
             return False
 
+        # IBus đã phân biệt số với phím điều hướng theo NumLock.
+        if IBus.KEY_KP_0 <= keyval <= IBus.KEY_KP_9:
+            keyval = ord("0") + keyval - IBus.KEY_KP_0
+
         # Ký tự ASCII in được (0x20..0x7E)
         if 0x20 <= keyval <= 0x7E:
             ch = chr(keyval)
